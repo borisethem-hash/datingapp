@@ -58,7 +58,7 @@ export default async function DemoMailboxPage({ searchParams }: { searchParams: 
      order by created_at desc limit 100`,
     [to],
   );
-  const now = Date.now();
+  const now = requestTime();
   const mine = user?.email ?? null;
 
   const filters = [
@@ -132,4 +132,9 @@ export default async function DemoMailboxPage({ searchParams }: { searchParams: 
       )}
     </PageContainer>
   );
+}
+
+/** Wall-clock time of this (dynamic, per-request) render. */
+function requestTime(): number {
+  return Date.now();
 }

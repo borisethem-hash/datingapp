@@ -3,8 +3,12 @@ import type { Db, Queryable, SqlParam } from "./types";
 
 /**
  * Production driver: postgres.js connected to Supabase Postgres (use the transaction pooler URL,
- * port 6543, on serverless platforms). Prepared statements are disabled by default in postgres.js v4,
- * which is what the Supabase pooler requires.
+ * port 6543, on serverless platforms). Prepared statements are disabled (`prepare: false`), which is
+ * what the Supabase transaction pooler requires.
+ *
+ * postgres.js is pinned to 3.4.x on purpose: the 4.x pool (4.1.1 and 4.2.0) deadlocks when more queries
+ * than `max` arrive on a cold pool — e.g. the parallel queries of the first page render — leaving every
+ * later request in the process hanging. Re-test with a cold burst before upgrading.
  */
 export function createPostgresDb(url: string): Db {
   const sql = postgres(url, {

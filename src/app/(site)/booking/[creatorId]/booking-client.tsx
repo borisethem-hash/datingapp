@@ -46,8 +46,9 @@ export function BookingClient(p: Props) {
   const pathname = usePathname();
   const [duration, setDuration] = useState(() => (p.durations.includes(30) ? 30 : (p.durations[0] ?? 30)));
   const [page, setPage] = useState(0);
-  const [slots, setSlots] = useState<Slot[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Results are keyed by the request that produced them, so a stale response is never shown and
+  // nothing has to be reset synchronously when the week / duration changes (slots === null → loading).
+  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] | null; error: string | null } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selected, setSelected] = useState<Slot | null>(null);
@@ -60,19 +61,22 @@ export function BookingClient(p: Props) {
   const dates = useMemo(() => Array.from({ length: DAYS_PER_PAGE }, (_, i) => addDays(from, i)).filter((d) => d <= lastDate), [from, lastDate]);
   const hasNext = addDays(from, DAYS_PER_PAGE) <= lastDate;
 
+  const requestKey = `${p.creator.id}|${from}|${duration}|${reloadKey}`;
+  const current = loaded?.key === requestKey ? loaded : null;
+  const slots = current?.slots ?? null;
+  const loadError = current?.error ?? null;
+
   useEffect(() => {
     const ctrl = new AbortController();
-    setSlots(null);
-    setLoadError(null);
     const qs = new URLSearchParams({ creatorId: p.creator.id, from, days: String(DAYS_PER_PAGE), duration: String(duration) });
     api<{ slots: Slot[] }>(`/api/reservations?${qs.toString()}`, { signal: ctrl.signal })
-      .then((res) => setSlots(res.slots))
+      .then((res) => setLoaded({ key: requestKey, slots: res.slots, error: null }))
       .catch((e) => {
         if ((e as Error).name === "AbortError") return;
-        setLoadError(errorMessage(e));
+        setLoaded({ key: requestKey, slots: null, error: errorMessage(e) });
       });
     return () => ctrl.abort();
-  }, [p.creator.id, from, duration, reloadKey]);
+  }, [p.creator.id, from, duration, requestKey]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, Slot[]>();

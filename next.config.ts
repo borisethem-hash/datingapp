@@ -20,8 +20,7 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   reactStrictMode: true,
-  // "postgres" must stay external: bundled by Turbopack, postgres.js v4 stops resolving query results
-  // (requests hang until the DB statement timeout). Loading it natively from node_modules fixes that.
+  // Database drivers are loaded natively from node_modules rather than bundled.
   serverExternalPackages: ["@electric-sql/pglite", "postgres", "sharp", "web-push"],
   turbopack: {
     rules: {

@@ -25,6 +25,12 @@ const zenMaru = Zen_Maru_Gothic({
   preload: false,
 });
 
+/**
+ * Every screen depends on the request session and live database state (see next.config.ts), so
+ * nothing is prerendered at build time. This also keeps `next build` from needing database access.
+ */
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSettings();
   const env = getEnv();

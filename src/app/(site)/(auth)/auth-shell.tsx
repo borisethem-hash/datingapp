@@ -30,11 +30,11 @@ export function AuthShell({
         {showTrust && (
           <ul className="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-muted-foreground">
             {[
-              { icon: PhoneOff, label: "電話番号の交換なし" },
+              { icon: PhoneOff, label: "電話番号は不要" },
               { icon: Lock, label: "個人情報は非公開" },
               { icon: BadgeCheck, label: "出品者は本人確認済み" },
             ].map(({ icon: Icon, label }) => (
-              <li key={label} className="flex flex-col items-center gap-1 rounded-2xl bg-white/60 px-2 py-2.5">
+              <li key={label} className="flex flex-col items-center gap-1 rounded-2xl bg-white/60 px-2 py-2.5 [word-break:auto-phrase] [text-wrap:balance]">
                 <Icon className="size-4 text-primary" aria-hidden />
                 {label}
               </li>

@@ -19,7 +19,7 @@ export default async function NotificationsPage() {
   const [rows, profile] = await Promise.all([listNotifications(user.id, 100), getOwnProfile(user.id)]);
   const prefs = (profile?.notification_prefs ?? {}) as NotificationPrefs;
   const isCreator = Boolean(user.creatorId);
-  const now = Date.now();
+  const now = requestTime();
 
   const items: NotificationItem[] = rows.map((n) => ({
     id: n.id,
@@ -60,4 +60,9 @@ export default async function NotificationsPage() {
       </section>
     </PageContainer>
   );
+}
+
+/** Wall-clock time of this (dynamic, per-request) render. */
+function requestTime(): number {
+  return Date.now();
 }
