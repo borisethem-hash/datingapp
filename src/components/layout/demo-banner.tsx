@@ -3,7 +3,7 @@ import { FlaskConical } from "lucide-react";
 
 export function DemoBanner() {
   return (
-    <div className="bg-[#FFF4DB] text-[#5C3B00]">
+    <div className="bg-warning-soft text-warning">
       <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-1.5 text-xs">
         <FlaskConical className="size-3.5 shrink-0" aria-hidden />
         <p className="min-w-0 flex-1">

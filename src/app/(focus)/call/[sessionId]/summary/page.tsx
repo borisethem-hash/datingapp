@@ -98,7 +98,7 @@ export default async function SummaryPage({ params, searchParams }: { params: Pr
             </>
           )}
         </dl>
-        {v.isDemo && <p className="mt-3 rounded bg-[#FFF8E6] p-2 text-xs">デモ通話のため、実際の請求・送金は発生していません。</p>}
+        {v.isDemo && <p className="mt-3 rounded bg-highlight-soft p-2 text-xs">デモ通話のため、実際の請求・送金は発生していません。</p>}
         {isCustomer && v.payment.receiptNumber && (
           <Button asChild variant="outline" size="sm" className="mt-4 w-full">
             <Link href="/mypage/payments">

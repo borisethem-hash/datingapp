@@ -19,7 +19,7 @@ export function SiteHeader({
   const isCreator = Boolean(user?.creatorId);
   const isStaff = user?.roles.includes("admin") || user?.roles.includes("moderator");
   return (
-    <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
+    <header className="sticky top-0 z-40 border-b border-border/70 bg-white/90 backdrop-blur-md supports-[backdrop-filter]:bg-white/75">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
         <BrandLogo name={serviceName} logoUrl={logoUrl} />
         <form action="/creators" className="ml-4 hidden max-w-sm flex-1 md:block" role="search">
@@ -32,8 +32,8 @@ export function SiteHeader({
               id="header-search"
               name="q"
               type="search"
-              placeholder="キーワードで出品者を検索"
-              className="h-10 w-full rounded-lg border border-input bg-secondary pr-3 pl-9 text-sm outline-none focus-visible:border-ring focus-visible:bg-white"
+              placeholder="話したいテーマ・名前でさがす"
+              className="h-10 w-full rounded-full border border-transparent bg-secondary pr-4 pl-9 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-ring/20"
             />
           </div>
         </form>
@@ -81,7 +81,7 @@ export function SiteHeader({
               <Button asChild variant="ghost" size="sm">
                 <Link href="/login">ログイン</Link>
               </Button>
-              <Button asChild size="sm" className="hidden sm:inline-flex">
+              <Button asChild size="sm" className="hidden rounded-full px-4 sm:inline-flex">
                 <Link href="/register">無料会員登録</Link>
               </Button>
             </>

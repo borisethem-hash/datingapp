@@ -74,7 +74,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
       <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <ProfileViewTracker creatorId={c.id} />
       {!c.isPublic && (
-        <p className="m-4 flex items-center gap-2 rounded-lg bg-[#FFF4DB] p-3 text-sm text-[#5C3B00] md:mx-0">
+        <p className="m-4 flex items-center gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning md:mx-0">
           <Info className="size-4 shrink-0" aria-hidden />
           このページは非公開です（本人・運営のみ閲覧可能なプレビュー）。審査と本人確認の完了後に公開されます。
         </p>
@@ -145,7 +145,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
           </section>
 
           {c.usesAiContent && (
-            <p className="flex gap-2 rounded-lg border border-highlight/50 bg-[#FFF8E6] p-3 text-sm">
+            <p className="flex gap-2 rounded-lg border border-highlight/50 bg-highlight-soft p-3 text-sm">
               <Sparkles className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
               <span>
                 <strong>AIの利用について：</strong>

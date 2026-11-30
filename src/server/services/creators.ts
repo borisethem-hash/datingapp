@@ -422,20 +422,26 @@ export async function addCreatorImage(creatorId: string, file: File, isAiGenerat
   if (count.n >= MAX_CREATOR_IMAGES) throw Errors.invalid(`画像は最大${MAX_CREATOR_IMAGES}枚までです`);
   const processed = await processImage(file);
   const stored = await storeImage("creator-images", creatorId, processed.buffer, processed.width, processed.height);
-  await db.tx(async (q) => {
-    await q.query("select id from public.creator_profiles where id = $1 for update", [creatorId]);
-    const again = await one<{ n: number; max: number }>(
-      q,
-      "select count(*)::int as n, coalesce(max(sort_order), -1)::int as max from public.creator_images where creator_id = $1",
-      [creatorId],
-    );
-    if (again.n >= MAX_CREATOR_IMAGES) throw Errors.invalid(`画像は最大${MAX_CREATOR_IMAGES}枚までです`);
-    await q.query(
-      `insert into public.creator_images (creator_id, storage_path, url, width, height, sort_order, is_ai_generated)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
-      [creatorId, stored.path, stored.url, stored.width, stored.height, again.max + 1, isAiGenerated],
-    );
-  });
+  try {
+    await db.tx(async (q) => {
+      await q.query("select id from public.creator_profiles where id = $1 for update", [creatorId]);
+      const again = await one<{ n: number; max: number }>(
+        q,
+        "select count(*)::int as n, coalesce(max(sort_order), -1)::int as max from public.creator_images where creator_id = $1",
+        [creatorId],
+      );
+      if (again.n >= MAX_CREATOR_IMAGES) throw Errors.invalid(`画像は最大${MAX_CREATOR_IMAGES}枚までです`);
+      await q.query(
+        `insert into public.creator_images (creator_id, storage_path, url, width, height, sort_order, is_ai_generated)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [creatorId, stored.path, stored.url, stored.width, stored.height, again.max + 1, isAiGenerated],
+      );
+    });
+  } catch (e) {
+    // Don't leave an orphaned file in Storage when the row could not be saved (e.g. limit race).
+    await deleteStoredImage("creator-images", stored.path).catch(() => {});
+    throw e;
+  }
 }
 
 export async function deleteCreatorImage(creatorId: string, imageId: string): Promise<void> {

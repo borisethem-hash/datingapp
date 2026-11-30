@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans_JP } from "next/font/google";
+import { Noto_Sans_JP, Zen_Maru_Gothic } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { AppConfigProvider } from "@/components/providers/app-config";
@@ -11,6 +11,15 @@ import { getEnv } from "@/server/env";
 const noto = Noto_Sans_JP({
   variable: "--font-noto-sans-jp",
   weight: ["400", "500", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+});
+
+/** Rounded, friendly Japanese display face for headings and the wordmark. */
+const zenMaru = Zen_Maru_Gothic({
+  variable: "--font-zen-maru",
+  weight: ["500", "700"],
   subsets: ["latin"],
   display: "swap",
   preload: false,
@@ -38,14 +47,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#159B8B",
+  themeColor: "#7357E8",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [config, settings] = await Promise.all([getClientConfig(), getSettings()]);
   const brandStyle = { "--brand": settings.brandColor, "--highlight": settings.accentColor } as React.CSSProperties;
   return (
-    <html lang="ja" className={`${noto.variable} h-full`} style={brandStyle}>
+    <html lang="ja" className={`${noto.variable} ${zenMaru.variable} h-full`} style={brandStyle}>
       <body className="min-h-full bg-background">
         <AppConfigProvider value={config}>
           {children}

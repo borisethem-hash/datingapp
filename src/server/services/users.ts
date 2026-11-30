@@ -3,7 +3,7 @@ import { getDb, maybeOne } from "@/server/db";
 import { getEnv } from "@/server/env";
 import { Errors } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
-import { processImage, storeImage } from "@/server/providers/storage";
+import { deleteStoredImage, processImage, storagePathFromUrl, storeImage } from "@/server/providers/storage";
 import { getSettings } from "./settings";
 import { terminateSession } from "./calls";
 
@@ -43,12 +43,47 @@ export async function updateProfile(userId: string, input: { nickname: string; b
   await db.query("update public.profiles set nickname = $2, bio = $3 where id = $1", [userId, input.nickname, input.bio]);
 }
 
+/** Replaces the avatar. The previous file is removed from storage after the profile points at the new one. */
 export async function updateAvatar(userId: string, file: File): Promise<string> {
   const processed = await processImage(file, { maxSize: 512 });
   const stored = await storeImage("avatars", userId, processed.buffer, processed.width, processed.height);
   const db = await getDb();
-  await db.query("update public.profiles set avatar_url = $2 where id = $1", [userId, stored.url]);
+  let previous: string | null = null;
+  try {
+    const row = await maybeOne<{ old: string | null }>(
+      db,
+      `with prev as (select avatar_url as old from public.profiles where id = $1 for update)
+       update public.profiles p set avatar_url = $2 from prev where p.id = $1 returning prev.old`,
+      [userId, stored.url],
+    );
+    if (!row) throw Errors.notFound("プロフィールが見つかりません");
+    previous = row.old;
+  } catch (e) {
+    await deleteStoredImage("avatars", stored.path).catch(() => {});
+    throw e;
+  }
+  await removeOwnedAvatar(userId, previous);
   return stored.url;
+}
+
+export async function removeAvatar(userId: string): Promise<void> {
+  const db = await getDb();
+  const row = await maybeOne<{ old: string | null }>(
+    db,
+    `with prev as (select avatar_url as old from public.profiles where id = $1 for update)
+     update public.profiles p set avatar_url = null from prev where p.id = $1 returning prev.old`,
+    [userId],
+  );
+  await removeOwnedAvatar(userId, row?.old ?? null);
+}
+
+async function removeOwnedAvatar(userId: string, url: string | null): Promise<void> {
+  const path = storagePathFromUrl("avatars", url);
+  // Only ever delete objects inside this user's own folder.
+  if (!path || (!path.startsWith(`${userId}/`) && !path.startsWith("demo/"))) return;
+  await deleteStoredImage("avatars", path).catch((e) => {
+    console.warn("[avatar] old file cleanup failed", e instanceof Error ? e.message : "unknown");
+  });
 }
 
 export async function getOwnProfile(userId: string) {
@@ -79,6 +114,7 @@ export async function deleteAccount(user: SessionUser): Promise<void> {
     [user.id],
   );
   for (const s of live) await terminateSession(s.id, { reason: "cancelled", actorId: user.id });
+  const avatar = await maybeOne<{ avatar_url: string | null }>(db, "select avatar_url from public.profiles where id = $1", [user.id]);
   await db.tx(async (q) => {
     await q.query(
       `update public.profiles set status = 'deleted', nickname = '退会済みユーザー', avatar_url = null, bio = null,
@@ -97,6 +133,7 @@ export async function deleteAccount(user: SessionUser): Promise<void> {
     await q.query("delete from public.push_subscriptions where user_id = $1", [user.id]);
     await q.query("delete from public.notifications where user_id = $1", [user.id]);
   });
+  await removeOwnedAvatar(user.id, avatar?.avatar_url ?? null);
   if (getEnv().demoMode) {
     const { demoDeleteAuthUser } = await import("@/server/auth/demo");
     await demoDeleteAuthUser(user.id);

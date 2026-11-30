@@ -122,10 +122,10 @@ describe("公開検索・通報", () => {
 
   it("非公開の出品者ページは他人から見えない", async () => {
     const db = await getDb();
-    await db.query("update public.creator_profiles set status = 'hidden' where slug = 'riku'");
-    expect(await getCreatorBySlug("riku", null)).toBeNull();
-    await db.query("update public.creator_profiles set status = 'approved' where slug = 'riku'");
-    expect(await getCreatorBySlug("riku", null)).not.toBeNull();
+    await db.query("update public.creator_profiles set status = 'hidden' where slug = 'riko'");
+    expect(await getCreatorBySlug("riko", null)).toBeNull();
+    await db.query("update public.creator_profiles set status = 'approved' where slug = 'riko'");
+    expect(await getCreatorBySlug("riko", null)).not.toBeNull();
   });
 
   it("通報は対象・通話に紐づいて保存される", async () => {

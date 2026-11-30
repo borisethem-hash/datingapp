@@ -24,7 +24,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="メインメニュー"
-      className="fixed inset-x-0 bottom-0 z-40 border-t bg-white pb-safe md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-white/95 pb-safe backdrop-blur-md md:hidden"
       style={{ height: "calc(var(--bottom-nav-height) + env(safe-area-inset-bottom))" }}
     >
       <ul className="grid h-[var(--bottom-nav-height)] grid-cols-5">

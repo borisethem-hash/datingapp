@@ -16,8 +16,52 @@ import {
   resetSchema,
   type ActionResult,
 } from "@/lib/schemas";
-import { forgotPasswordAction, googleSignInAction, loginAction, onboardingAction, registerAction, resetPasswordAction } from "./actions";
+import {
+  forgotPasswordAction,
+  googleSignInAction,
+  loginAction,
+  onboardingAction,
+  registerAction,
+  resendConfirmationAction,
+  resetPasswordAction,
+} from "./actions";
 import type { z } from "zod";
+
+/** "Didn't get the e-mail?" helper with a cooldown so it can't be hammered. */
+function ResendConfirmation({ email, className }: { email: string; className?: string }) {
+  const [pending, start] = useTransition();
+  const [state, setState] = useState<{ ok: boolean; text: string }>();
+  const [cooldown, setCooldown] = useState(false);
+  return (
+    <div className={className}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="rounded-full bg-white"
+        disabled={pending || cooldown || !email}
+        onClick={() =>
+          start(async () => {
+            const res = await resendConfirmationAction({ email });
+            setState(res.ok ? { ok: true, text: "確認メールを再送しました。受信トレイと迷惑メールフォルダをご確認ください" } : { ok: false, text: res.message ?? "再送できませんでした" });
+            if (res.ok) {
+              setCooldown(true);
+              setTimeout(() => setCooldown(false), 60_000);
+            }
+          })
+        }
+      >
+        {pending ? <Loader2 className="animate-spin" aria-hidden /> : <MailCheck aria-hidden />}
+        確認メールを再送する
+      </Button>
+      {state && (
+        <p role="status" className={state.ok ? "mt-2 text-xs text-success" : "mt-2 text-xs text-destructive"}>
+          {state.text}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function PasswordInput(props: React.ComponentProps<typeof Input>) {
   const [show, setShow] = useState(false);
@@ -45,6 +89,7 @@ export function GoogleButton({ next }: { next?: string }) {
         type="button"
         variant="outline"
         size="lg"
+        className="rounded-full bg-white"
         disabled={pending}
         onClick={() =>
           start(async () => {
@@ -68,19 +113,23 @@ export function GoogleButton({ next }: { next?: string }) {
 
 export function LoginForm({ next }: { next?: string }) {
   const [message, setMessage] = useState<string>();
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string>();
   const form = useForm<z.input<typeof loginSchema>>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "", next } });
   const { register, handleSubmit, formState, setError } = form;
   const onSubmit = handleSubmit(async (values) => {
     setMessage(undefined);
+    setUnconfirmedEmail(undefined);
     const res = await loginAction(values);
     if (res && !res.ok) {
       setMessage(res.message);
+      if (res.data?.unconfirmed) setUnconfirmedEmail(values.email);
       applyServerErrors(res, setError);
     }
   });
   return (
     <form onSubmit={onSubmit} className="grid gap-4" noValidate>
       <FormError message={message} />
+      {unconfirmedEmail && <ResendConfirmation email={unconfirmedEmail} className="-mt-2" />}
       <Field id="email" label="メールアドレス" error={formState.errors.email?.message}>
         <Input id="email" type="email" autoComplete="email" inputMode="email" aria-invalid={!!formState.errors.email} aria-describedby={describedBy("email", formState.errors.email?.message)} {...register("email")} />
       </Field>
@@ -92,7 +141,7 @@ export function LoginForm({ next }: { next?: string }) {
           パスワードをお忘れの方
         </Link>
       </div>
-      <Button type="submit" size="lg" disabled={formState.isSubmitting}>
+      <Button type="submit" size="lg" className="rounded-full" disabled={formState.isSubmitting}>
         {formState.isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
         ログイン
       </Button>
@@ -100,12 +149,12 @@ export function LoginForm({ next }: { next?: string }) {
   );
 }
 
-export function RegisterForm() {
+export function RegisterForm({ next }: { next?: string }) {
   const [message, setMessage] = useState<string>();
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
   const form = useForm<z.input<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { nickname: "", email: "", password: "", dateOfBirth: "" },
+    defaultValues: { nickname: "", email: "", password: "", dateOfBirth: "", next },
   });
   const { register, handleSubmit, formState, setError } = form;
   const onSubmit = handleSubmit(async (values) => {
@@ -115,14 +164,23 @@ export function RegisterForm() {
     if (!res.ok) {
       setMessage(res.message);
       applyServerErrors(res, setError);
-    } else if (res.data?.needsConfirmation) setSent(true);
+    } else if (res.data?.needsConfirmation) setSent(res.data.email);
   });
   if (sent) {
     return (
-      <div className="rounded-lg border bg-brand-soft p-5 text-center">
-        <MailCheck className="mx-auto size-10 text-primary" aria-hidden />
-        <p className="mt-3 font-bold">確認メールを送信しました</p>
-        <p className="mt-1 text-sm text-muted-foreground">メールに記載されたリンクを開いて、登録を完了してください。</p>
+      <div className="rounded-2xl border border-brand/20 bg-brand-soft p-6 text-center">
+        <span className="mx-auto grid size-14 place-items-center rounded-full bg-brand-gradient text-white shadow-sm">
+          <MailCheck className="size-7" aria-hidden />
+        </span>
+        <p className="mt-4 font-heading text-lg font-bold">確認メールを送信しました</p>
+        <p className="mt-1 text-sm break-all text-muted-foreground">
+          <span className="font-medium text-foreground">{sent}</span> 宛てに届いたメールのリンクを開いて、登録を完了してください。
+        </p>
+        <ul className="mt-4 space-y-1 rounded-xl bg-white/70 p-3 text-left text-xs text-muted-foreground">
+          <li>・リンクは登録したときと同じブラウザで開くと、そのままログインできます。</li>
+          <li>・数分たっても届かない場合は、迷惑メールフォルダもご確認ください。</li>
+        </ul>
+        <ResendConfirmation email={sent} className="mt-4" />
       </div>
     );
   }
@@ -142,7 +200,7 @@ export function RegisterForm() {
       <Field id="dateOfBirth" label="生年月日" required hint="年齢確認のために使用し、公開されません" error={e.dateOfBirth?.message}>
         <Input id="dateOfBirth" type="date" autoComplete="bday" max={new Date().toISOString().slice(0, 10)} aria-invalid={!!e.dateOfBirth} {...register("dateOfBirth")} />
       </Field>
-      <fieldset className="grid gap-2 rounded-lg bg-secondary p-3 text-sm">
+      <fieldset className="grid gap-2 rounded-xl bg-secondary p-3.5 text-sm">
         <legend className="sr-only">同意事項</legend>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1 size-4 accent-[var(--primary)]" {...register("agreeTerms")} />
@@ -170,7 +228,7 @@ export function RegisterForm() {
         </label>
         {e.confirmAdult && <p className="text-xs text-destructive">{e.confirmAdult.message}</p>}
       </fieldset>
-      <Button type="submit" size="lg" disabled={formState.isSubmitting}>
+      <Button type="submit" size="lg" className="rounded-full" disabled={formState.isSubmitting}>
         {formState.isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
         同意して無料で登録する
       </Button>
@@ -196,7 +254,7 @@ export function OnboardingForm({ nickname }: { nickname: string }) {
       <Field id="dateOfBirth" label="生年月日" required hint="年齢確認のために使用し、公開されません" error={e.dateOfBirth?.message}>
         <Input id="dateOfBirth" type="date" {...register("dateOfBirth")} />
       </Field>
-      <fieldset className="grid gap-2 rounded-lg bg-secondary p-3 text-sm">
+      <fieldset className="grid gap-2 rounded-xl bg-secondary p-3.5 text-sm">
         <legend className="sr-only">同意事項</legend>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1 size-4 accent-[var(--primary)]" {...register("agreeTerms")} />
@@ -216,7 +274,7 @@ export function OnboardingForm({ nickname }: { nickname: string }) {
         </label>
         {(e.agreeTerms || e.agreePrivacy || e.confirmAdult) && <p className="text-xs text-destructive">すべての項目への同意が必要です</p>}
       </fieldset>
-      <Button type="submit" size="lg" disabled={formState.isSubmitting}>
+      <Button type="submit" size="lg" className="rounded-full" disabled={formState.isSubmitting}>
         同意して利用を開始する
       </Button>
     </form>
@@ -234,7 +292,7 @@ export function ForgotForm() {
   });
   if (done) {
     return (
-      <div className="rounded-lg border bg-brand-soft p-5 text-sm">
+      <div className="rounded-2xl border border-brand/20 bg-brand-soft p-5 text-sm">
         入力されたメールアドレスが登録されている場合、パスワード再設定用のメールを送信しました。メールが届かない場合は迷惑メールフォルダもご確認ください。
       </div>
     );
@@ -245,7 +303,7 @@ export function ForgotForm() {
       <Field id="email" label="登録済みのメールアドレス" error={form.formState.errors.email?.message}>
         <Input id="email" type="email" autoComplete="email" {...form.register("email")} />
       </Field>
-      <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+      <Button type="submit" size="lg" className="rounded-full" disabled={form.formState.isSubmitting}>
         再設定メールを送信
       </Button>
     </form>
@@ -269,7 +327,7 @@ export function ResetForm({ token }: { token?: string }) {
       <Field id="confirm" label="新しいパスワード（確認）" error={e.confirm?.message}>
         <PasswordInput id="confirm" autoComplete="new-password" {...form.register("confirm")} />
       </Field>
-      <Button type="submit" size="lg" disabled={form.formState.isSubmitting}>
+      <Button type="submit" size="lg" className="rounded-full" disabled={form.formState.isSubmitting}>
         パスワードを変更する
       </Button>
     </form>

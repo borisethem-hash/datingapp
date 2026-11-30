@@ -1,34 +1,56 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CircleCheck, FlaskConical } from "lucide-react";
+import { CircleAlert, CircleCheck, FlaskConical, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/server/auth/session";
+import { getAuthProviders } from "@/server/auth/providers";
 import { getEnv } from "@/server/env";
 import { safeNextPath } from "@/lib/schemas";
 import { GoogleButton, LoginForm } from "../auth-forms";
+import { AuthShell, Notice, OrDivider } from "../auth-shell";
 import { demoQuickLogin } from "../demo-actions";
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/server/demo/seed";
 
 export const metadata: Metadata = { title: "ログイン", robots: { index: false } };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string; error?: string }> }) {
+const ERRORS: Record<string, string> = {
+  link_expired: "リンクの有効期限が切れているか、既に使用されています。もう一度お手続きください。",
+  auth_callback: "認証に失敗しました。もう一度お試しください。",
+};
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; reset?: string; error?: string; confirmed?: string }>;
+}) {
   const sp = await searchParams;
   const next = safeNextPath(sp.next);
   if (await getCurrentUser()) redirect(next);
   const demo = getEnv().demoMode;
+  const providers = await getAuthProviders();
   return (
-    <div className="mx-auto max-w-md px-4 py-8">
-      <h1 className="text-2xl font-bold">ログイン</h1>
+    <AuthShell title="おかえりなさい" description="ログインして、話したい人とつながりましょう。" showTrust>
       {sp.reset && (
-        <p className="mt-4 flex items-center gap-2 rounded-md bg-[#E6F4EC] p-3 text-sm text-success">
-          <CircleCheck className="size-4" aria-hidden />
+        <Notice tone="success">
+          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
           パスワードを変更しました。新しいパスワードでログインしてください。
-        </p>
+        </Notice>
       )}
-      {sp.error && <p className="mt-4 rounded-md bg-[#FDECEC] p-3 text-sm text-destructive">認証に失敗しました。もう一度お試しください。</p>}
+      {sp.confirmed && (
+        <Notice tone="success">
+          <MailCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+          メールアドレスの確認が完了しました。登録したメールアドレスとパスワードでログインしてください。
+        </Notice>
+      )}
+      {sp.error && (
+        <Notice tone="danger">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {ERRORS[sp.error] ?? ERRORS.auth_callback}
+        </Notice>
+      )}
       {demo && (
-        <section className="mt-5 rounded-lg border border-highlight/60 bg-[#FFF8E6] p-4">
+        <section className="mb-6 rounded-2xl border border-highlight/50 bg-highlight-soft p-4">
           <h2 className="flex items-center gap-1.5 text-sm font-bold">
             <FlaskConical className="size-4" aria-hidden />
             デモアカウントでログイン
@@ -44,7 +66,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               ] as const
             ).map(([role, label]) => (
               <form key={role} action={demoQuickLogin.bind(null, role)}>
-                <Button type="submit" variant="outline" size="sm" className="w-full" title={DEMO_ACCOUNTS[role]}>
+                <Button type="submit" variant="outline" size="sm" className="w-full bg-white" title={DEMO_ACCOUNTS[role]}>
                   {label}
                 </Button>
               </form>
@@ -52,25 +74,21 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         </section>
       )}
-      <div className="mt-6 grid gap-6">
+      <div className="grid gap-6">
         <LoginForm next={next} />
-        {!demo && (
+        {providers.google && (
           <>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
-              または
-              <span className="h-px flex-1 bg-border" />
-            </div>
+            <OrDivider />
             <GoogleButton next={next} />
           </>
         )}
         <p className="text-center text-sm">
           はじめての方は
-          <Link href={`/register${sp.next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-primary hover:underline">
+          <Link href={`/register${sp.next ? `?next=${encodeURIComponent(next)}` : ""}`} className="ml-1 font-bold text-primary hover:underline">
             無料会員登録
           </Link>
         </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }

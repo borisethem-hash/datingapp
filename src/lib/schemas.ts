@@ -25,6 +25,8 @@ export const registerSchema = z.object({
   agreeTerms: z.literal(true, { error: "利用規約への同意が必要です" }),
   agreePrivacy: z.literal(true, { error: "プライバシーポリシーへの同意が必要です" }),
   confirmAdult: z.literal(true, { error: "18歳以上であることの確認が必要です" }),
+  /** Where to land after sign-up (e.g. a creator invite link). Validated with safeNextPath(). */
+  next: z.string().max(300).optional(),
 });
 
 export const onboardingSchema = registerSchema.pick({ dateOfBirth: true, agreeTerms: true, agreePrivacy: true, confirmAdult: true }).extend({

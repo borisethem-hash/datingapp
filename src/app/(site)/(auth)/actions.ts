@@ -1,11 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import type { AuthError } from "@supabase/supabase-js";
 import { getEnv } from "@/server/env";
 import { Errors } from "@/server/errors";
 import { rateLimit } from "@/server/services/rate-limit";
 import { recordConsents } from "@/server/services/users";
-import { getCurrentUser } from "@/server/auth/session";
+import { getCurrentUser, loadSessionUser } from "@/server/auth/session";
+import { getAuthProviders } from "@/server/auth/providers";
 import { sendEmail } from "@/server/providers/email";
 import { getSettings } from "@/server/services/settings";
 import { recordAnalytics } from "@/server/services/analytics";
@@ -20,11 +22,40 @@ import {
   zodFieldErrors,
   type ActionResult,
 } from "@/lib/schemas";
+import { z } from "zod";
 
-export async function loginAction(input: unknown): Promise<ActionResult> {
+/** Supabase Auth error codes → messages that are safe to show (no account enumeration). */
+function authErrorMessage(error: AuthError, fallback: string): string {
+  switch (error.code) {
+    case "over_email_send_rate_limit":
+      return "メールの送信回数が上限に達しました。しばらく時間をおいてから再度お試しください";
+    case "over_request_rate_limit":
+      return "リクエストが多すぎます。しばらく時間をおいてから再度お試しください";
+    case "email_address_invalid":
+      return "このメールアドレスは使用できません。別のメールアドレスをお試しください";
+    case "email_address_not_authorized":
+      return "現在、このメールアドレスへ確認メールを送信できません。運営者にお問い合わせください";
+    case "signup_disabled":
+    case "email_provider_disabled":
+      return "現在、新規登録を受け付けていません";
+    case "weak_password":
+      return "より強いパスワードを設定してください（英字と数字を含む8文字以上）";
+    case "same_password":
+      return "現在と異なるパスワードを設定してください";
+    case "user_already_exists":
+    case "email_exists":
+      return "このメールアドレスは既に登録されています。ログインしてください";
+    default:
+      if (error.status === 429) return "リクエストが多すぎます。しばらく時間をおいてから再度お試しください";
+      return fallback;
+  }
+}
+
+export async function loginAction(input: unknown): Promise<ActionResult<{ unconfirmed?: boolean }>> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: zodFieldErrors(parsed.error), message: "入力内容を確認してください" };
   const meta = await requestMeta();
+  let unconfirmed = false;
   const result = await runAction(async () => {
     await rateLimit(`login:${meta.ipHash ?? "x"}`, 20, 600);
     await rateLimit(`login-email:${parsed.data.email.toLowerCase()}`, 10, 600);
@@ -36,21 +67,56 @@ export async function loginAction(input: unknown): Promise<ActionResult> {
     }
     const { supabaseServer } = await import("@/server/auth/supabase");
     const supabase = await supabaseServer();
-    const { error } = await supabase.auth.signInWithPassword({ email: parsed.data.email, password: parsed.data.password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: parsed.data.email, password: parsed.data.password });
     if (error) {
-      if (error.code === "email_not_confirmed") throw Errors.invalid("メールアドレスの確認が完了していません。届いたメールのリンクを開いてください");
+      if (error.code === "email_not_confirmed") {
+        unconfirmed = true;
+        throw Errors.invalid("メールアドレスの確認が完了していません。届いたメールのリンクを開いてください");
+      }
+      if (error.status === 429) throw Errors.invalid(authErrorMessage(error, ""));
       throw Errors.invalid("メールアドレスまたはパスワードが正しくありません");
     }
+    // Credentials are valid, but the account itself must still be usable.
+    const profile = await loadSessionUser(data.user.id);
+    if (!profile || profile.status === "banned") {
+      await supabase.auth.signOut();
+      throw Errors.forbidden(
+        profile ? "このアカウントは利用停止されています。お問い合わせフォームからご連絡ください" : "このアカウントはご利用いただけません",
+      );
+    }
   });
-  if (!result.ok) return result;
+  if (!result.ok) return { ...result, data: unconfirmed ? { unconfirmed } : undefined };
   redirect(safeNextPath(parsed.data.next));
 }
 
-export async function registerAction(input: unknown): Promise<ActionResult<{ needsConfirmation: boolean }>> {
+const resendSchema = z.object({ email: z.email().max(254) });
+
+/** Re-sends the sign-up confirmation e-mail. Always reports success (no account enumeration). */
+export async function resendConfirmationAction(input: unknown): Promise<ActionResult> {
+  const parsed = resendSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "メールアドレスの形式が正しくありません" };
+  if (getEnv().demoMode) return { ok: true };
+  const meta = await requestMeta();
+  return runAction(async () => {
+    await rateLimit(`resend:${meta.ipHash ?? "x"}`, 5, 3600);
+    await rateLimit(`resend-email:${parsed.data.email.toLowerCase()}`, 3, 3600);
+    const { supabaseServer } = await import("@/server/auth/supabase");
+    const supabase = await supabaseServer();
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: parsed.data.email,
+      options: { emailRedirectTo: `${getEnv().appUrl}/auth/callback?next=/mypage` },
+    });
+    if (error && (error.status === 429 || error.code?.startsWith("over_"))) throw Errors.invalid(authErrorMessage(error, ""));
+  });
+}
+
+export async function registerAction(input: unknown): Promise<ActionResult<{ needsConfirmation: boolean; email: string }>> {
   const parsed = registerSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: zodFieldErrors(parsed.error), message: "入力内容を確認してください" };
   const meta = await requestMeta();
   const v = parsed.data;
+  const next = v.next ? safeNextPath(v.next) : null;
   const result = await runAction(async () => {
     await rateLimit(`register:${meta.ipHash ?? "x"}`, 5, 3600);
     const consent = { dateOfBirth: v.dateOfBirth, agreeTerms: v.agreeTerms, agreePrivacy: v.agreePrivacy, confirmAdult: v.confirmAdult };
@@ -64,30 +130,40 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
       await recordConsents(created.id, consent, meta);
       await demoCreateSession(created.id);
       await recordAnalytics({ eventType: "signup", userId: created.id });
-      return { needsConfirmation: false };
+      return { needsConfirmation: false, email: v.email };
     }
     const { supabaseServer } = await import("@/server/auth/supabase");
     const supabase = await supabaseServer();
     const { data, error } = await supabase.auth.signUp({
       email: v.email,
       password: v.password,
-      options: { data: { nickname: v.nickname }, emailRedirectTo: `${getEnv().appUrl}/auth/callback?next=/mypage` },
+      options: {
+        data: { nickname: v.nickname },
+        emailRedirectTo: `${getEnv().appUrl}/auth/callback?next=${encodeURIComponent(next ?? "/mypage?welcome=1")}`,
+      },
     });
-    if (error) throw Errors.invalid(error.code === "weak_password" ? "より強いパスワードを設定してください" : "登録できませんでした。入力内容をご確認ください");
+    if (error) {
+      if (error.code === "weak_password" || error.code === "email_address_invalid") {
+        const field = error.code === "weak_password" ? "password" : "email";
+        throw Errors.invalid(authErrorMessage(error, ""), { fieldErrors: { [field]: authErrorMessage(error, "") } });
+      }
+      throw Errors.invalid(authErrorMessage(error, "登録できませんでした。時間をおいて再度お試しください"));
+    }
     // Supabase returns a user with no identities when the e-mail already exists (no enumeration).
     if (data.user && (data.user.identities?.length ?? 0) > 0) {
       await recordConsents(data.user.id, consent, meta);
       await recordAnalytics({ eventType: "signup", userId: data.user.id });
     }
-    return { needsConfirmation: !data.session };
+    return { needsConfirmation: !data.session, email: v.email };
   });
   if (!result.ok) return result;
-  if (!result.data?.needsConfirmation) redirect("/mypage?welcome=1");
+  if (!result.data?.needsConfirmation) redirect(next ?? "/mypage?welcome=1");
   return result;
 }
 
 export async function googleSignInAction(next?: string): Promise<ActionResult> {
   if (getEnv().demoMode) return { ok: false, message: "デモモードではGoogleログインは利用できません" };
+  if (!(await getAuthProviders()).google) return { ok: false, message: "現在Googleログインはご利用いただけません" };
   const { supabaseServer } = await import("@/server/auth/supabase");
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -104,6 +180,7 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
   const meta = await requestMeta();
   return runAction(async () => {
     await rateLimit(`forgot:${meta.ipHash ?? "x"}`, 5, 3600);
+    await rateLimit(`forgot-email:${parsed.data.email.toLowerCase()}`, 3, 3600);
     const env = getEnv();
     if (env.demoMode) {
       const { demoCreatePasswordReset } = await import("@/server/auth/demo");
@@ -119,9 +196,12 @@ export async function forgotPasswordAction(input: unknown): Promise<ActionResult
     } else {
       const { supabaseServer } = await import("@/server/auth/supabase");
       const supabase = await supabaseServer();
-      await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: `${env.appUrl}/auth/callback?next=/reset-password` });
+      const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
+        redirectTo: `${env.appUrl}/auth/callback?next=/reset-password`,
+      });
+      // Only throttling is surfaced; every other outcome looks identical (prevents account enumeration).
+      if (error && (error.status === 429 || error.code?.startsWith("over_"))) throw Errors.invalid(authErrorMessage(error, ""));
     }
-    // Same response whether or not the address exists (prevents account enumeration).
   });
 }
 
@@ -138,8 +218,12 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
     }
     const { supabaseServer } = await import("@/server/auth/supabase");
     const supabase = await supabaseServer();
+    const { data: who } = await supabase.auth.getUser();
+    if (!who.user) throw Errors.invalid("再設定リンクの有効期限が切れています。もう一度「パスワードをお忘れの方」からお手続きください");
     const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
-    if (error) throw Errors.invalid("パスワードを更新できませんでした。リンクの有効期限が切れている可能性があります");
+    if (error) throw Errors.invalid(authErrorMessage(error, "パスワードを更新できませんでした。時間をおいて再度お試しください"));
+    // A reset usually means the old password may be known to someone else: end every session.
+    await supabase.auth.signOut({ scope: "global" });
   });
   if (!result.ok) return result;
   redirect("/login?reset=1");

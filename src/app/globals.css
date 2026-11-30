@@ -7,13 +7,24 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-noto-sans-jp), "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-noto-sans-jp), "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-heading: var(--font-zen-maru), var(--font-noto-sans-jp), "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
   --color-brand: var(--brand);
   --color-brand-soft: var(--brand-soft);
+  --color-brand-strong: var(--brand-strong);
   --color-highlight: var(--highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-highlight-foreground: var(--highlight-foreground);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-ink: var(--ink);
+  --color-online: var(--online);
+  --color-busy: var(--busy);
+  --color-offline: var(--offline);
+  --color-surface: var(--surface);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -42,44 +53,59 @@
   --radius-2xl: calc(var(--radius) * 1.5);
   --radius-3xl: calc(var(--radius) * 2);
   --radius-4xl: calc(var(--radius) * 2.5);
+  --shadow-card: 0 1px 2px rgb(30 26 46 / 0.04), 0 4px 16px -4px rgb(76 56 168 / 0.1);
+  --shadow-lift: 0 2px 4px rgb(30 26 46 / 0.05), 0 12px 32px -8px rgb(76 56 168 / 0.22);
 }
 
 /*
- * Brand: #159B8B (main), #F5F7F8 (sub), #F59E0B (accent), #222831 (text).
- * --brand can be overridden from admin settings (inline style on <html>).
- * Text and filled buttons use --primary, a darker mix of the brand colour, so that white text on it
- * meets WCAG 2.2 AA contrast (≥ 4.5:1). The pure brand colour is used for large surfaces / icons.
+ * Theme "Dusk Talk" — calm violet (trust, late-evening conversation) + warm coral (voice, warmth).
+ *   brand   #7357E8  large surfaces, icons, focus rings, gradients
+ *   primary          darker mix of brand for text & filled buttons: white on it ≥ 6:1 (WCAG AA)
+ *   accent  #FF8A5B  highlights, "talk now" moments; dark text on it (≥ 7:1)
+ *   ink     #1E1A2E  body text on lilac-tinted neutrals
+ * --brand / --highlight can be overridden from admin settings (inline style on <html>).
  */
 :root {
-  --brand: #159b8b;
-  --brand-soft: color-mix(in oklab, var(--brand) 10%, white);
-  --highlight: #f59e0b;
-  --success: #1e7e45;
-  --warning: #b45309;
-  --background: #ffffff;
-  --foreground: #222831;
+  --brand: #7357e8;
+  --brand-soft: color-mix(in oklab, var(--brand) 9%, white);
+  --brand-strong: color-mix(in oklab, var(--brand) 70%, black);
+  --highlight: #ff8a5b;
+  --highlight-soft: color-mix(in oklab, var(--highlight) 14%, white);
+  --highlight-foreground: #2b1408;
+  --success: #17794c;
+  --success-soft: #e4f5ec;
+  --warning: #a8520b;
+  --warning-soft: #fff3e3;
+  --danger-soft: #fdecee;
+  --ink: #17122b;
+  --online: #1fa463;
+  --busy: #e5484d;
+  --offline: #a19bb2;
+  --surface: #ffffff;
+  --background: #fcfbff;
+  --foreground: #1e1a2e;
   --card: #ffffff;
-  --card-foreground: #222831;
+  --card-foreground: #1e1a2e;
   --popover: #ffffff;
-  --popover-foreground: #222831;
-  --primary: color-mix(in oklab, var(--brand) 80%, black);
+  --popover-foreground: #1e1a2e;
+  --primary: color-mix(in oklab, var(--brand) 82%, black);
   --primary-foreground: #ffffff;
-  --secondary: #f5f7f8;
-  --secondary-foreground: #222831;
-  --muted: #f5f7f8;
-  --muted-foreground: #56616b;
-  --accent: color-mix(in oklab, var(--brand) 8%, white);
-  --accent-foreground: #222831;
-  --destructive: #c62828;
-  --border: #e2e7ea;
-  --input: #d3dadf;
+  --secondary: #f4f1fb;
+  --secondary-foreground: #1e1a2e;
+  --muted: #f4f1fb;
+  --muted-foreground: #5f5873;
+  --accent: color-mix(in oklab, var(--brand) 7%, white);
+  --accent-foreground: #1e1a2e;
+  --destructive: #c8312f;
+  --border: #e8e4f2;
+  --input: #d8d2e8;
   --ring: var(--brand);
   --chart-1: var(--brand);
-  --chart-2: #f59e0b;
-  --chart-3: #5470a8;
-  --chart-4: #b65c8e;
-  --chart-5: #8f8a3c;
-  --radius: 0.5rem;
+  --chart-2: var(--highlight);
+  --chart-3: #2f9c94;
+  --chart-4: #d7a03a;
+  --chart-5: #c065b5;
+  --radius: 0.75rem;
   --bottom-nav-height: 4rem;
 }
 
@@ -95,7 +121,20 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
-    line-height: 1.7;
+    line-height: 1.75;
+    letter-spacing: 0.01em;
+  }
+  h1,
+  h2,
+  h3,
+  .font-heading {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.45;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--brand) 22%, white);
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -131,4 +170,61 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+  /* Soft lilac → peach wash used behind heroes and auth screens. */
+  .bg-dusk {
+    background-color: var(--background);
+    background-image:
+      radial-gradient(60rem 28rem at 0% -10%, color-mix(in oklab, var(--brand) 16%, transparent), transparent 70%),
+      radial-gradient(42rem 24rem at 100% 0%, color-mix(in oklab, var(--highlight) 16%, transparent), transparent 70%);
+  }
+  /* Brand gradient fill (buttons, avatars rings, icon tiles). */
+  .bg-brand-gradient {
+    background-image: linear-gradient(135deg, var(--brand) 0%, color-mix(in oklab, var(--brand) 55%, var(--highlight)) 100%);
+  }
+  .text-gradient {
+    background-image: linear-gradient(100deg, var(--primary) 10%, color-mix(in oklab, var(--brand) 45%, var(--highlight)) 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .ring-gradient {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(135deg, var(--brand), var(--highlight)) border-box;
+    border: 2px solid transparent;
+  }
+}
+
+/* Animated "voice" bars — decorative only (aria-hidden), calm when motion is reduced. */
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.voice-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 1em;
+}
+.voice-bars > span {
+  width: 3px;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: center;
+  animation: voice-bar 1.1s ease-in-out infinite;
+}
+.voice-bars > span:nth-child(2) {
+  animation-delay: -0.9s;
+}
+.voice-bars > span:nth-child(3) {
+  animation-delay: -0.6s;
+}
+.voice-bars > span:nth-child(4) {
+  animation-delay: -0.3s;
 }

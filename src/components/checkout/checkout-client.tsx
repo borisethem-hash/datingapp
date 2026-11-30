@@ -225,12 +225,12 @@ export function CheckoutClient(p: Props) {
           <p className="mt-1 text-xs text-muted-foreground">これは上限額の「仮押さえ」です。通話終了後、実際の通話分のみ確定し、残りは解放されます。</p>
         </div>
         {error && (
-          <p role="alert" className="rounded-md bg-[#FDECEC] p-3 text-sm text-destructive">
+          <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-destructive">
             {error}
           </p>
         )}
         {session.provider === "demo" ? (
-          <div className="rounded-lg border border-highlight/60 bg-[#FFF8E6] p-4">
+          <div className="rounded-lg border border-highlight/60 bg-highlight-soft p-4">
             <p className="flex items-center gap-1.5 text-sm font-bold">
               <FlaskConical className="size-4" aria-hidden />
               デモ決済（疑似処理）
@@ -321,7 +321,7 @@ export function CheckoutClient(p: Props) {
       )}
 
       {error && (
-        <p role="alert" className="rounded-md bg-[#FDECEC] p-3 text-sm text-destructive">
+        <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-destructive">
           {error}
         </p>
       )}

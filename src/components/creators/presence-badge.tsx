@@ -4,10 +4,10 @@ export type PresenceKind = "online" | "offline" | "busy" | "away";
 
 const LABEL: Record<PresenceKind, string> = { online: "オンライン", busy: "通話中", away: "離席中", offline: "オフライン" };
 const DOT: Record<PresenceKind, string> = {
-  online: "bg-[#1E9E5A]",
-  busy: "bg-[#E5484D]",
+  online: "bg-online",
+  busy: "bg-busy",
   away: "bg-highlight",
-  offline: "bg-[#9AA4AE]",
+  offline: "bg-offline",
 };
 
 export function presenceLabel(p: PresenceKind): string {

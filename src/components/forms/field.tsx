@@ -42,7 +42,7 @@ export function Field({
 export function FormError({ message }: { message?: string }) {
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-md border border-destructive/30 bg-[#FDECEC] p-3 text-sm text-destructive">
+    <p role="alert" className="rounded-md border border-destructive/30 bg-danger-soft p-3 text-sm text-destructive">
       {message}
     </p>
   );

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 export function CreatorCard({ c, compact = false }: { c: CreatorCardData; compact?: boolean }) {
   return (
-    <article className="group relative flex flex-col overflow-hidden rounded-lg border bg-card transition-shadow hover:shadow-md">
+    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card transition duration-200 hover:-translate-y-0.5 hover:shadow-lift">
       <div className="relative aspect-[4/5] overflow-hidden bg-secondary">
         {c.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- user images (Supabase Storage / demo SVG), sizes vary
@@ -32,7 +32,7 @@ export function CreatorCard({ c, compact = false }: { c: CreatorCardData; compac
         {!compact && c.categories.length > 0 && (
           <ul className="flex flex-wrap gap-1" aria-label="カテゴリー">
             {c.categories.slice(0, 2).map((cat) => (
-              <li key={cat.slug} className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              <li key={cat.slug} className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-primary">
                 {cat.name}
               </li>
             ))}

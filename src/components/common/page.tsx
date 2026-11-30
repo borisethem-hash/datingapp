@@ -47,9 +47,9 @@ export function StatCard({ label, value, sub, className }: { label: string; valu
 export function StatusPill({ tone = "default", children }: { tone?: "default" | "success" | "warning" | "danger" | "info"; children: React.ReactNode }) {
   const tones = {
     default: "bg-secondary text-foreground",
-    success: "bg-[#E6F4EC] text-success",
-    warning: "bg-[#FFF4DB] text-warning",
-    danger: "bg-[#FDECEC] text-destructive",
+    success: "bg-success-soft text-success",
+    warning: "bg-warning-soft text-warning",
+    danger: "bg-danger-soft text-destructive",
     info: "bg-brand-soft text-primary",
   };
   return <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap", tones[tone])}>{children}</span>;

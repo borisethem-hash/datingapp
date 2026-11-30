@@ -30,7 +30,7 @@ export async function processImage(file: File, opts: { maxSize?: number } = {}):
   try {
     meta = await sharp(input, { limitInputPixels: 40_000_000 }).metadata();
   } catch {
-    throw Errors.invalid("画像を読み込めませんでした");
+    throw Errors.invalid("画像を読み込めませんでした。JPEG・PNG・WebP 形式の画像でお試しください");
   }
   if (!meta.format || !["jpeg", "png", "webp", "heif"].includes(meta.format)) {
     throw Errors.invalid("対応していない画像形式です");
@@ -42,6 +42,41 @@ export async function processImage(file: File, opts: { maxSize?: number } = {}):
     .webp({ quality: 82 })
     .toBuffer({ resolveWithObject: true });
   return { buffer: data, width: info.width, height: info.height };
+}
+
+/**
+ * Reads the image part of a multipart/form-data request (Route Handlers only — Server Actions are
+ * capped at 1 MB). Oversized bodies are rejected from Content-Length before anything is buffered.
+ */
+export async function readImageUpload(req: Request, field = "file"): Promise<{ file: File; form: FormData }> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) throw Errors.invalid("画像サイズは8MB以下にしてください");
+  if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+    throw Errors.invalid("リクエストの形式が正しくありません");
+  }
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    throw Errors.invalid("リクエストの形式が正しくありません");
+  }
+  const file = form.get(field);
+  if (!(file instanceof File)) throw Errors.invalid("画像ファイルを選択してください");
+  return { file, form };
+}
+
+/** Maps a URL produced by storeImage() back to its storage path (null for foreign / static URLs). */
+export function storagePathFromUrl(bucket: "creator-images" | "avatars", url: string | null | undefined): string | null {
+  if (!url) return null;
+  const demo = /^\/api\/media\/([0-9a-f-]{36})$/.exec(url);
+  if (demo) return `demo/${demo[1]}`;
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const at = url.indexOf(marker);
+  if (at < 0) return null;
+  const supabaseUrl = getEnv().supabaseUrl;
+  if (supabaseUrl && !url.startsWith(supabaseUrl)) return null;
+  const path = decodeURIComponent(url.slice(at + marker.length).split("?")[0] ?? "");
+  return /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/.test(path) ? path : null;
 }
 
 export async function storeImage(bucket: "creator-images" | "avatars", ownerId: string, buffer: Buffer, width: number, height: number): Promise<StoredImage> {

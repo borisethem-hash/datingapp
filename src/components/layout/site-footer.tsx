@@ -15,7 +15,7 @@ const LINKS = [
 
 export function SiteFooter({ serviceName }: { serviceName: string }) {
   return (
-    <footer className="mt-12 border-t bg-secondary">
+    <footer className="mt-16 border-t bg-secondary/70">
       <div className="mx-auto max-w-6xl px-4 py-8">
         <nav aria-label="フッターメニュー">
           <ul className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-5">

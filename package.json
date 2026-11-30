@@ -14,8 +14,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
-    "db:seed:demo": "node --experimental-strip-types scripts/seed-demo.ts"
+    "db:migrate": "node scripts/migrate.mts",
+    "db:status": "node scripts/migrate.mts --status",
+    "user:role": "node scripts/grant-role.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",

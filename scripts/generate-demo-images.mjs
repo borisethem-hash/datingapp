@@ -9,16 +9,16 @@ mkdirSync(out, { recursive: true });
 const creators = [
   ["mii", "#F6D5C7", "#3B2F2F", "#159B8B"],
   ["sakura", "#F9E0E6", "#4A3428", "#D97795"],
-  ["haruto", "#DCEBF5", "#2B2B2B", "#3D7EA6"],
+  ["haruka", "#DCEBF5", "#2B2B2B", "#3D7EA6"],
   ["yui", "#FFF1CC", "#5A3E2B", "#E8A33D"],
-  ["ren", "#E3F1E7", "#1F1F1F", "#4E9F6E"],
+  ["rin", "#E3F1E7", "#1F1F1F", "#4E9F6E"],
   ["aoi", "#E5E4F7", "#2E2A3A", "#6C63B5"],
-  ["sota", "#F3E7D9", "#3A2C20", "#B07A4A"],
+  ["chiaki", "#F3E7D9", "#3A2C20", "#B07A4A"],
   ["hinata", "#FDE8D7", "#6B4226", "#F08A4B"],
-  ["riku", "#DDEFF0", "#222831", "#2C8C99"],
+  ["riko", "#DDEFF0", "#222831", "#2C8C99"],
   ["mei", "#F7E1F0", "#3E2B33", "#B65C8E"],
   ["kaede", "#F1EEDB", "#4B3A26", "#8F8A3C"],
-  ["yuto", "#E2E9F3", "#262626", "#5470A8"],
+  ["yuna", "#E2E9F3", "#262626", "#5470A8"],
 ];
 
 const skins = ["#F2D3BD", "#EBC6A8", "#E7BFA0", "#F4DCC9"];

@@ -89,8 +89,9 @@ export async function applyAsCreator(user: SessionUser, input: CreatorApplicatio
   }
 }
 
-export async function submitForReview(creatorId: string): Promise<void> {
+export async function submitForReview(creatorId: string): Promise<"pending_review" | "approved"> {
   const db = await getDb();
+  const settings = await getSettings();
   const c = await one<{ status: string; introduction: string | null; images: number; categories: number }>(
     db,
     `select c.status, c.introduction,
@@ -103,8 +104,18 @@ export async function submitForReview(creatorId: string): Promise<void> {
   if (c.images < 1) throw Errors.invalid("プロフィール画像を1枚以上登録してください");
   if (!c.introduction || c.introduction.length < 20) throw Errors.invalid("自己紹介を20文字以上入力してください");
   if (c.categories < 1) throw Errors.invalid("カテゴリーを1つ以上選択してください");
+  if (!settings.requireCreatorReview) {
+    // Operator disabled manual profile review: approve immediately (identity verification is still required to go public).
+    await db.query(
+      "update public.creator_profiles set status = 'approved', review_note = null, reviewed_at = now(), approved_at = coalesce(approved_at, now()) where id = $1",
+      [creatorId],
+    );
+    await db.query("update public.verifications set profile_review_status = 'approved' where creator_id = $1", [creatorId]);
+    return "approved";
+  }
   await db.query("update public.creator_profiles set status = 'pending_review', review_note = null where id = $1", [creatorId]);
   await db.query("update public.verifications set profile_review_status = 'pending' where creator_id = $1", [creatorId]);
+  return "pending_review";
 }
 
 export async function createInvitation(actorId: string, email: string, ipHash?: string): Promise<string> {

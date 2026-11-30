@@ -120,9 +120,9 @@ export function CallScreen({ initial }: { initial: CallView }) {
           : "相手の参加を待っています…";
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0f2a27] text-white">
+    <div className="flex min-h-dvh flex-col bg-ink text-white">
       {view.isDemo && (
-        <p className="flex items-center justify-center gap-1.5 bg-[#FFF4DB] px-3 py-1 text-center text-xs text-[#5C3B00]">
+        <p className="flex items-center justify-center gap-1.5 bg-warning-soft px-3 py-1 text-center text-xs text-warning">
           <FlaskConical className="size-3.5" aria-hidden />
           デモ通話：音声は相手に送信されません（料金・時間計測は本番と同じ仕組みで動作します）
         </p>
@@ -156,7 +156,7 @@ export function CallScreen({ initial }: { initial: CallView }) {
             </div>
           </dl>
           {view.limitWarning && (
-            <p role="alert" className="mt-4 flex w-full items-center gap-2 rounded-lg bg-highlight px-3 py-2 text-sm font-bold text-[#222831]">
+            <p role="alert" className="mt-4 flex w-full items-center gap-2 rounded-lg bg-highlight px-3 py-2 text-sm font-bold text-highlight-foreground">
               <TriangleAlert className="size-4 shrink-0" aria-hidden />
               まもなく最大通話時間に達し、自動で終了します
             </p>
@@ -177,7 +177,7 @@ export function CallScreen({ initial }: { initial: CallView }) {
               className="flex flex-col items-center gap-1 text-xs"
               disabled={voice.media !== "connected"}
             >
-              <span className={`grid size-14 place-items-center rounded-full ${voice.muted ? "bg-white text-[#0f2a27]" : "bg-white/15"}`}>
+              <span className={`grid size-14 place-items-center rounded-full ${voice.muted ? "bg-white text-ink" : "bg-white/15"}`}>
                 {voice.muted ? <MicOff className="size-6" aria-hidden /> : <Mic className="size-6" aria-hidden />}
               </span>
               {voice.muted ? "ミュート中" : "ミュート"}

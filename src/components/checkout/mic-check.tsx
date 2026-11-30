@@ -37,7 +37,7 @@ export function MicCheck({ state, onChange }: { state: MicState; onChange: (s: M
         <>
           <p className="mt-1 text-xs text-muted-foreground">通話にはマイクの使用許可が必要です。会話が録音されることはありません。</p>
           {state === "denied" && (
-            <p className="mt-2 flex items-start gap-1.5 rounded-md bg-[#FDECEC] p-2 text-xs text-destructive" role="alert">
+            <p className="mt-2 flex items-start gap-1.5 rounded-md bg-danger-soft p-2 text-xs text-destructive" role="alert">
               <MicOff className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               マイクが許可されていません。ブラウザのアドレスバー（iPhoneは「設定 &gt; Safari &gt; マイク」）からこのサイトのマイクを許可して、もう一度お試しください。
             </p>
