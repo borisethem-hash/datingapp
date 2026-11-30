@@ -1,0 +1,53 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { PhoneCall } from "lucide-react";
+import type { CreatorCard as CreatorCardData } from "@/server/services/creators";
+import { CreatorCard } from "./creator-card";
+import { api } from "@/lib/api-client";
+import { useRealtime } from "@/lib/supabase-browser";
+
+/** "今すぐ話せる人": server-rendered first, then kept fresh by Realtime (if configured) + polling. */
+export function OnlineRail({ initial }: { initial: CreatorCardData[] }) {
+  const [items, setItems] = useState(initial);
+  const refresh = useCallback(async () => {
+    try {
+      const res = await api<{ items: CreatorCardData[] }>("/api/creators/online");
+      setItems(res.items);
+    } catch {
+      // keep the current list
+    }
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  useRealtime("creator_status", null, () => void refresh());
+
+  if (items.length === 0) {
+    return (
+      <div className="flex items-center gap-3 rounded-lg border border-dashed bg-white p-4 text-sm text-muted-foreground">
+        <PhoneCall className="size-5 shrink-0" aria-hidden />
+        <p>
+          現在オンラインの出品者はいません。
+          <Link href="/creators?reservable=1" className="font-bold text-primary underline-offset-2 hover:underline">
+            予約できる出品者
+          </Link>
+          をさがしてみましょう。
+        </p>
+      </div>
+    );
+  }
+  return (
+    <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto scroll-px-4 px-4 pb-2 scrollbar-none" aria-live="polite">
+      {items.map((c) => (
+        <li key={c.id} className="w-[44%] shrink-0 snap-start sm:w-[30%] lg:w-[22%]">
+          <CreatorCard c={c} compact />
+        </li>
+      ))}
+    </ul>
+  );
+}

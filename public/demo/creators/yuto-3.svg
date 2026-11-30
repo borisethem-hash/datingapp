@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 560" role="img" aria-label="デモ用イラスト">
+  <rect width="440" height="560" fill="#FFFFFF"/>
+  <circle cx="360" cy="90" r="46" fill="#ffffff" opacity="0.55"/>
+  <circle cx="70" cy="470" r="70" fill="#ffffff" opacity="0.35"/>
+  <path d="M60 560c10-110 76-170 160-170s150 60 160 170z" fill="#5470A8"/>
+  <rect x="196" y="300" width="48" height="70" rx="20" fill="#E7BFA0"/>
+  <ellipse cx="220" cy="210" rx="88" ry="100" fill="#E7BFA0"/>
+  <path d="M126 150c8-56 46-86 94-86s86 30 94 86c-22-22-52-30-94-30s-72 8-94 30z" fill="#262626"/>
+  <circle cx="186" cy="218" r="7" fill="#2B2B2B"/>
+  <circle cx="254" cy="218" r="7" fill="#2B2B2B"/>
+  <path d="M196 262c14 12 34 12 48 0" stroke="#9A5B4A" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <ellipse cx="170" cy="248" rx="14" ry="8" fill="#F29C9C" opacity="0.45"/>
+  <ellipse cx="270" cy="248" rx="14" ry="8" fill="#F29C9C" opacity="0.45"/>
+  <rect x="16" y="16" width="92" height="34" rx="6" fill="#222831" opacity="0.82"/>
+  <text x="62" y="39" font-family="Arial, sans-serif" font-size="17" font-weight="700" fill="#ffffff" text-anchor="middle">DEMO</text>
+</svg>
