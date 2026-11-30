@@ -8,6 +8,7 @@ import { rateLimit } from "@/server/services/rate-limit";
 import { recordConsents } from "@/server/services/users";
 import { getCurrentUser, loadSessionUser } from "@/server/auth/session";
 import { getAuthProviders } from "@/server/auth/providers";
+import { forgetRegisteredEmail, rememberRegisteredEmail } from "@/server/auth/registered";
 import { sendEmail } from "@/server/providers/email";
 import { getSettings } from "@/server/services/settings";
 import { recordAnalytics } from "@/server/services/analytics";
@@ -67,7 +68,15 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ unconf
     }
     const { supabaseServer } = await import("@/server/auth/supabase");
     const supabase = await supabaseServer();
-    const { data, error } = await supabase.auth.signInWithPassword({ email: parsed.data.email, password: parsed.data.password });
+    const credentials = { email: parsed.data.email, password: parsed.data.password };
+    let attempt = await supabase.auth.signInWithPassword(credentials);
+    // Confirmation e-mails are switched off: an account registered while they were still required is
+    // confirmed here instead (Supabase reports email_not_confirmed only after the password matched).
+    if (attempt.error?.code === "email_not_confirmed" && !getEnv().requireEmailConfirmation) {
+      const { confirmPendingEmail } = await import("@/server/auth/accounts");
+      if (await confirmPendingEmail(credentials.email)) attempt = await supabase.auth.signInWithPassword(credentials);
+    }
+    const { data, error } = attempt;
     if (error) {
       if (error.code === "email_not_confirmed") {
         unconfirmed = true;
@@ -86,6 +95,7 @@ export async function loginAction(input: unknown): Promise<ActionResult<{ unconf
     }
   });
   if (!result.ok) return { ...result, data: unconfirmed ? { unconfirmed } : undefined };
+  await forgetRegisteredEmail();
   redirect(safeNextPath(parsed.data.next));
 }
 
@@ -111,14 +121,22 @@ export async function resendConfirmationAction(input: unknown): Promise<ActionRe
   });
 }
 
+/**
+ * Where a successful sign-up lands:
+ *  - "login":   account created and confirmed, no e-mail sent → login page (AUTH_REQUIRE_EMAIL_CONFIRMATION off)
+ *  - "confirm": confirmation e-mail sent → "check your inbox" screen (AUTH_REQUIRE_EMAIL_CONFIRMATION=true)
+ *  - "session": already signed in (demo mode, or Supabase itself has "Confirm email" off) → my page
+ */
+type RegisterOutcome = { next: "login" | "confirm" | "session"; email: string };
+
 export async function registerAction(input: unknown): Promise<ActionResult<{ needsConfirmation: boolean; email: string }>> {
   const parsed = registerSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: zodFieldErrors(parsed.error), message: "入力内容を確認してください" };
   const meta = await requestMeta();
   const v = parsed.data;
   const next = v.next ? safeNextPath(v.next) : null;
-  const result = await runAction(async () => {
-    await rateLimit(`register:${meta.ipHash ?? "x"}`, 5, 3600);
+  const result = await runAction(async (): Promise<RegisterOutcome> => {
+    await rateLimit(`register:${meta.ipHash ?? "x"}`, 20, 3600);
     const consent = { dateOfBirth: v.dateOfBirth, agreeTerms: v.agreeTerms, agreePrivacy: v.agreePrivacy, confirmAdult: v.confirmAdult };
     // Validate age / consent before creating the account.
     const [y, m, d] = v.dateOfBirth.split("-").map(Number) as [number, number, number];
@@ -130,7 +148,21 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
       await recordConsents(created.id, consent, meta);
       await demoCreateSession(created.id);
       await recordAnalytics({ eventType: "signup", userId: created.id });
-      return { needsConfirmation: false, email: v.email };
+      return { next: "session", email: v.email };
+    }
+    if (!getEnv().requireEmailConfirmation) {
+      // Test phase: no confirmation e-mail. The account is created confirmed and the member logs in next.
+      const { createConfirmedAccount, discardAccount } = await import("@/server/auth/accounts");
+      const userId = await createConfirmedAccount({ email: v.email, password: v.password, nickname: v.nickname });
+      try {
+        await recordConsents(userId, consent, meta);
+      } catch (e) {
+        // Keep sign-up all-or-nothing: an account without its consent records would be half-registered.
+        await discardAccount(userId);
+        throw e;
+      }
+      await recordAnalytics({ eventType: "signup", userId });
+      return { next: "login", email: v.email };
     }
     const { supabaseServer } = await import("@/server/auth/supabase");
     const supabase = await supabaseServer();
@@ -154,11 +186,15 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
       await recordConsents(data.user.id, consent, meta);
       await recordAnalytics({ eventType: "signup", userId: data.user.id });
     }
-    return { needsConfirmation: !data.session, email: v.email };
+    return { next: data.session ? "session" : "confirm", email: v.email };
   });
-  if (!result.ok) return result;
-  if (!result.data?.needsConfirmation) redirect(next ?? "/mypage?welcome=1");
-  return result;
+  const outcome = result.data;
+  if (!result.ok || !outcome) return { ok: false, message: result.message, fieldErrors: result.fieldErrors };
+  const landing = next ?? "/mypage?welcome=1";
+  if (outcome.next === "confirm") return { ok: true, data: { needsConfirmation: true, email: outcome.email } };
+  if (outcome.next === "session") redirect(landing);
+  await rememberRegisteredEmail(outcome.email);
+  redirect(`/login?${new URLSearchParams({ registered: "1", next: landing })}`);
 }
 
 export async function googleSignInAction(next?: string): Promise<ActionResult> {

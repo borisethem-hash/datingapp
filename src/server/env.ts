@@ -18,6 +18,12 @@ export interface AppEnv {
   appUrl: string;
   appName: string;
   demoMode: boolean;
+  /**
+   * true: sign-up sends Supabase's confirmation e-mail and the account works only after the link is opened.
+   * false (default, test phase): accounts are created already confirmed, no e-mail is sent, and the
+   * new member is sent straight to the login page.
+   */
+  requireEmailConfirmation: boolean;
   nodeEnv: string;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
@@ -56,6 +62,7 @@ export function getEnv(): AppEnv {
     appUrl: (read("NEXT_PUBLIC_APP_URL") ?? "http://localhost:3000").replace(/\/$/, ""),
     appName: read("NEXT_PUBLIC_APP_NAME") ?? "TalkRoom",
     demoMode,
+    requireEmailConfirmation: read("AUTH_REQUIRE_EMAIL_CONFIRMATION") === "true",
     nodeEnv: process.env.NODE_ENV ?? "development",
     supabaseUrl,
     supabaseAnonKey: read("NEXT_PUBLIC_SUPABASE_ANON_KEY"),

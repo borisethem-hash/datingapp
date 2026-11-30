@@ -111,10 +111,10 @@ export function GoogleButton({ next }: { next?: string }) {
   );
 }
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, defaultEmail }: { next?: string; defaultEmail?: string }) {
   const [message, setMessage] = useState<string>();
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string>();
-  const form = useForm<z.input<typeof loginSchema>>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "", next } });
+  const form = useForm<z.input<typeof loginSchema>>({ resolver: zodResolver(loginSchema), defaultValues: { email: defaultEmail ?? "", password: "", next } });
   const { register, handleSubmit, formState, setError } = form;
   const onSubmit = handleSubmit(async (values) => {
     setMessage(undefined);
@@ -134,7 +134,8 @@ export function LoginForm({ next }: { next?: string }) {
         <Input id="email" type="email" autoComplete="email" inputMode="email" aria-invalid={!!formState.errors.email} aria-describedby={describedBy("email", formState.errors.email?.message)} {...register("email")} />
       </Field>
       <Field id="password" label="パスワード" error={formState.errors.password?.message}>
-        <PasswordInput id="password" autoComplete="current-password" aria-invalid={!!formState.errors.password} {...register("password")} />
+        {/* Right after sign-up the address is pre-filled, so start in the password field. */}
+        <PasswordInput id="password" autoComplete="current-password" autoFocus={!!defaultEmail} aria-invalid={!!formState.errors.password} {...register("password")} />
       </Field>
       <div className="text-right text-sm">
         <Link href="/forgot-password" className="text-primary hover:underline">

@@ -23,7 +23,7 @@ export function AuthShell({
           <div className="flex flex-col items-center text-center">
             <BrandMark className="size-12 rounded-2xl" />
             <h1 className="mt-4 text-2xl">{title}</h1>
-            {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
+            {description && <p className="mt-2 text-sm text-muted-foreground [word-break:auto-phrase] [text-wrap:balance]">{description}</p>}
           </div>
           <div className="mt-6">{children}</div>
         </div>
@@ -53,7 +53,7 @@ export function Notice({ tone, children }: { tone: "success" | "danger" | "info"
     info: "border-brand/20 bg-brand-soft text-primary",
   };
   return (
-    <p role={tone === "danger" ? "alert" : "status"} className={cn("mb-5 flex items-start gap-2 rounded-xl border p-3 text-sm", tones[tone])}>
+    <p role={tone === "danger" ? "alert" : "status"} className={cn("mb-5 flex items-start gap-2 rounded-xl border p-3 text-sm [word-break:auto-phrase]", tones[tone])}>
       {children}
     </p>
   );

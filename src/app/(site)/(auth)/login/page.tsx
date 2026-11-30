@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CircleAlert, CircleCheck, FlaskConical, MailCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, FlaskConical, MailCheck, PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/server/auth/session";
 import { getAuthProviders } from "@/server/auth/providers";
+import { readRegisteredEmail } from "@/server/auth/registered";
 import { getEnv } from "@/server/env";
 import { safeNextPath } from "@/lib/schemas";
 import { GoogleButton, LoginForm } from "../auth-forms";
@@ -22,15 +23,26 @@ const ERRORS: Record<string, string> = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; reset?: string; error?: string; confirmed?: string }>;
+  searchParams: Promise<{ next?: string; reset?: string; error?: string; confirmed?: string; registered?: string }>;
 }) {
   const sp = await searchParams;
   const next = safeNextPath(sp.next);
   if (await getCurrentUser()) redirect(next);
   const demo = getEnv().demoMode;
   const providers = await getAuthProviders();
+  const registeredEmail = sp.registered ? await readRegisteredEmail() : undefined;
   return (
-    <AuthShell title="おかえりなさい" description="ログインして、話したい人とつながりましょう。" showTrust>
+    <AuthShell
+      title={sp.registered ? "登録が完了しました" : "おかえりなさい"}
+      description={sp.registered ? "続けてログインすると、すぐにご利用いただけます。" : "ログインして、話したい人とつながりましょう。"}
+      showTrust
+    >
+      {sp.registered && (
+        <Notice tone="success">
+          <PartyPopper className="mt-0.5 size-4 shrink-0" aria-hidden />
+          確認メールの手続きは不要です。登録したパスワードを入力してログインしてください。
+        </Notice>
+      )}
       {sp.reset && (
         <Notice tone="success">
           <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -75,7 +87,7 @@ export default async function LoginPage({
         </section>
       )}
       <div className="grid gap-6">
-        <LoginForm next={next} />
+        <LoginForm next={next} defaultEmail={registeredEmail} />
         {providers.google && (
           <>
             <OrDivider />

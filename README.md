@@ -26,6 +26,7 @@ npm run build && npm start    # http://localhost:3000
 | `DATABASE_URL` | Connect → Transaction pooler（ポート 6543）。パスワードは URL エンコード（`!`→`%21`, `?`→`%3F`） |
 | `MIGRATION_DATABASE_URL` | Session pooler（ポート 5432）。マイグレーション用 |
 | `DEMO_MODE` | `false` で Supabase を使用。`true` で架空データの組み込み DB（PGlite）デモ |
+| `AUTH_REQUIRE_EMAIL_CONFIRMATION` | 未設定/`false`（テスト期間中）：登録時に確認メールを送らず、確認済みのアカウントを作成してログイン画面へ移動。`true`：確認メールのリンクを開くまでログイン不可 |
 
 Stripe / LiveKit / Resend のキーが未設定の場合、決済・通話・独自メール送信は「未設定」として安全に無効化されます。
 
@@ -45,6 +46,7 @@ npm run user:role -- you@example.com admin
    - Redirect URLs：`<Site URL>/auth/callback` と `<Site URL>/auth/confirm` を追加
 2. **Authentication → Emails → SMTP Settings**：独自 SMTP（Resend など）を設定してください。
    Supabase 標準のメール送信は 1 時間あたりの送信数が非常に少なく、本番の会員登録・パスワード再設定には足りません。
+   テスト期間中（`AUTH_REQUIRE_EMAIL_CONFIRMATION` 未設定）は会員登録でメールを送らないため、メールを使うのはパスワード再設定だけです。
 3. **Authentication → Emails → Templates**：日本語テンプレートを用意しています。
    - Confirm signup → `supabase/templates/confirmation.html`
    - Reset password → `supabase/templates/recovery.html`
