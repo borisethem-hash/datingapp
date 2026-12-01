@@ -21,6 +21,7 @@ interface Props {
   options: number[];
   reservationId: string | null;
   ringTimeoutSeconds: number;
+  limitWarningSeconds: number;
   resumeSessionId: string | null;
 }
 
@@ -54,6 +55,7 @@ export function CheckoutClient(p: Props) {
   const [mic, setMic] = useState<MicState>("unknown");
   const [cards, setCards] = useState<SavedCard[]>([]);
   const [cardChoice, setCardChoice] = useState<string>("new");
+  const [saveCard, setSaveCard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [session, setSession] = useState<{ id: string; clientSecret: string | null; amount: number; provider: "stripe" | "demo" } | null>(
@@ -93,10 +95,11 @@ export function CheckoutClient(p: Props) {
 
   useEffect(() => {
     if (step !== "waiting") return;
-    void poll();
+    const first = setTimeout(() => void poll(), 0);
     const t = setInterval(() => void poll(), 1500);
     const tick = setInterval(() => setNow(Date.now()), 500);
     return () => {
+      clearTimeout(first);
       clearInterval(t);
       clearInterval(tick);
     };
@@ -112,17 +115,23 @@ export function CheckoutClient(p: Props) {
     try {
       const attribution = readAttribution() ?? undefined;
       const saved = !config.demo && cardChoice !== "new" ? cardChoice : null;
-      const res = await api<{ sessionId: string; status: string; amount: number; clientSecret: string | null; provider: "stripe" | "demo" }>("/api/calls/request", {
-        body: { creatorId: p.creator.id, maxMinutes: minutes, reservationId: p.reservationId, savedCardId: saved, attribution },
+      const res = await api<{ sessionId: string; status: string; amount: number; clientSecret: string | null; provider: "stripe" | "demo"; message?: string }>("/api/calls/request", {
+        body: { creatorId: p.creator.id, maxMinutes: minutes, reservationId: p.reservationId, savedCardId: saved, saveCard: !saved && saveCard, attribution },
       });
       setSession({ id: res.sessionId, clientSecret: res.clientSecret, amount: res.amount, provider: res.provider });
       if (res.status === "ringing") {
         setStep("waiting");
+      } else if (res.message) {
+        // Saved card declined: the same authorisation can be paid with another card right away.
+        setError(res.message);
+        setStep("pay");
       } else if (saved && res.clientSecret && config.stripePublishableKey) {
         // Saved card requiring 3-D Secure.
         const err = await handleNextAction(config.stripePublishableKey, res.clientSecret);
-        if (err) throw new Error(err);
-        await confirmOnServer(res.sessionId);
+        if (err) {
+          setError(`${err} 別のカードでお試しください`);
+          setStep("pay");
+        } else await confirmOnServer(res.sessionId);
       } else {
         setStep("pay");
       }
@@ -270,7 +279,7 @@ export function CheckoutClient(p: Props) {
       {header}
       <fieldset className="rounded-lg border bg-white p-4">
         <legend className="px-1 text-sm font-bold">最大通話時間</legend>
-        <p className="mb-3 text-xs text-muted-foreground">選んだ時間に達すると通話は自動で終了します。終了の{2}分前にお知らせします。</p>
+        <p className="mb-3 text-xs text-muted-foreground">選んだ時間に達すると通話は自動で終了します。終了の{Math.max(1, Math.round(p.limitWarningSeconds / 60))}分前にお知らせします。</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {p.options.map((m) => (
             <label key={m} className={cn("cursor-pointer rounded-lg border p-3 text-center", minutes === m ? "border-primary bg-accent ring-1 ring-primary" : "hover:bg-muted")}>
@@ -318,6 +327,16 @@ export function CheckoutClient(p: Props) {
             </label>
           </div>
         </fieldset>
+      )}
+
+      {!config.demo && cardChoice === "new" && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={saveCard} onChange={(e) => setSaveCard(e.target.checked)} className="mt-1 size-4 accent-[var(--primary)]" />
+          <span>
+            次回のためにカードを保存する
+            <span className="block text-xs text-muted-foreground">カード情報は Stripe に保存されます。「お支払い・領収書」からいつでも削除できます。</span>
+          </span>
+        </label>
       )}
 
       {error && (

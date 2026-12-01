@@ -4,6 +4,7 @@ import { ChevronRight, CreditCard, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageContainer, PageTitle, StatCard, StatusPill } from "@/components/common/page";
 import { EmptyState } from "@/components/common/empty-state";
+import { CardManager } from "@/components/mypage/card-manager";
 import { hasReceipt, paymentStatus } from "@/components/mypage/labels";
 import { requirePageUser } from "@/server/auth/session";
 import { listCustomerPayments } from "@/server/services/payments";
@@ -27,6 +28,13 @@ export default async function PaymentsPage() {
   return (
     <PageContainer narrow>
       <PageTitle title="お支払い・領収書" back="/mypage" description="通話料金のお支払い履歴です。決済が完了した通話の領収書を表示・印刷できます。" />
+
+      <section aria-labelledby="cards-title" className="mb-6 rounded-2xl border border-border/80 bg-white p-5 shadow-card">
+        <h2 id="cards-title" className="mb-3 text-base font-bold">
+          登録済みのカード
+        </h2>
+        <CardManager />
+      </section>
 
       {rows.length === 0 ? (
         <EmptyState

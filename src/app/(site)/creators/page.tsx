@@ -14,7 +14,7 @@ export default async function CreatorsPage({ searchParams }: { searchParams: Pro
   const [sp, user, categories] = await Promise.all([searchParams, getCurrentUser(), listCategories()]);
   return (
     <PageContainer>
-      <PageTitle title="出品者をさがす" description="オンラインの出品者とはすぐに、オフラインの出品者とは予約して話せます。" />
+      <PageTitle title="出品者をさがす" />
       <SearchView sp={sp} basePath="/creators" categories={categories} viewerId={user?.id ?? null} />
     </PageContainer>
   );

@@ -18,6 +18,8 @@ export interface PresenceEvent {
   role: PartyRole | null;
   connectionId: string | null;
   at: Date;
+  /** Order in which the events were received (breaks ties: LiveKit timestamps are whole seconds). */
+  seq?: number;
 }
 
 export interface Interval {
@@ -25,10 +27,21 @@ export interface Interval {
   end: Date | null;
 }
 
-const ORDER: Record<PresenceEventType, number> = { end: 0, left: 1, audio_off: 2, joined: 3, audio_on: 4 };
+/** Within one timestamp: the end of the call first, every "left" last. */
+const PHASE: Record<PresenceEventType, number> = { end: 0, joined: 1, audio_on: 1, audio_off: 1, left: 2 };
+const ORDER: Record<PresenceEventType, number> = { end: 0, joined: 1, audio_on: 2, audio_off: 3, left: 4 };
+
+/**
+ * Chronological order. Several events regularly share a timestamp because webhooks carry whole seconds.
+ * "left" must come last then: a connection id is never reused, so sorting a leave before the join of the
+ * same second would leave that connection "present" for ever and keep billing a caller who is gone.
+ */
+export function comparePresenceEvents(a: PresenceEvent, b: PresenceEvent): number {
+  return a.at.getTime() - b.at.getTime() || PHASE[a.type] - PHASE[b.type] || (a.seq ?? 0) - (b.seq ?? 0) || ORDER[a.type] - ORDER[b.type];
+}
 
 export function computeIntervals(events: PresenceEvent[]): Interval[] {
-  const sorted = [...events].sort((a, b) => a.at.getTime() - b.at.getTime() || ORDER[a.type] - ORDER[b.type]);
+  const sorted = [...events].sort(comparePresenceEvents);
   const joined: Record<PartyRole, Set<string>> = { customer: new Set(), creator: new Set() };
   const audio: Record<PartyRole, Set<string>> = { customer: new Set(), creator: new Set() };
   const intervals: Interval[] = [];
@@ -90,7 +103,7 @@ export function isConnectedNow(intervals: Interval[]): boolean {
 
 /** Who is currently present (used for the "reconnecting" state and UI). */
 export function presentRoles(events: PresenceEvent[]): Record<PartyRole, boolean> {
-  const sorted = [...events].sort((a, b) => a.at.getTime() - b.at.getTime() || ORDER[a.type] - ORDER[b.type]);
+  const sorted = [...events].sort(comparePresenceEvents);
   const joined: Record<PartyRole, Set<string>> = { customer: new Set(), creator: new Set() };
   for (const e of sorted) {
     if (e.type === "end") break;

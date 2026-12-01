@@ -78,11 +78,16 @@ export async function prepareImage(file: File, opts: { maxSize: number; square?:
   return { blob, previewUrl: URL.createObjectURL(blob) };
 }
 
-/** Multipart upload to one of our Route Handlers. Throws ApiError with a user-facing message. */
+/** Single-image upload. */
 export async function uploadImage<T>(path: string, blob: Blob, fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
   form.append("file", blob, blob instanceof File ? blob.name : "image.jpg");
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  return uploadForm<T>(path, form);
+}
+
+/** Multipart upload to one of our Route Handlers. Throws ApiError with a user-facing message. */
+export async function uploadForm<T>(path: string, form: FormData): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { method: "POST", body: form, credentials: "same-origin", cache: "no-store" });

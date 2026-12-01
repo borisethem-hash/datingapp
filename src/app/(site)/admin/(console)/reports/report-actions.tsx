@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, EyeOff, Loader2, Pencil, X } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -89,6 +89,24 @@ export function HideReviewButton({ reviewId, reportId }: { reviewId: string; rep
       destructive
       success="レビューを非公開にしました"
       action={() => setReviewVisibilityAction({ reviewId, visible: false, reportId })}
+    />
+  );
+}
+
+export function RestoreReviewButton({ reviewId }: { reviewId: string }) {
+  return (
+    <ConfirmAction
+      trigger={
+        <Button size="sm" variant="outline">
+          <Eye aria-hidden />
+          再公開
+        </Button>
+      }
+      title="このレビューを再公開しますか？"
+      description="出品者ページに再び表示され、評価の平均にも反映されます。"
+      confirmLabel="再公開する"
+      success="レビューを再公開しました"
+      action={() => setReviewVisibilityAction({ reviewId, visible: true })}
     />
   );
 }

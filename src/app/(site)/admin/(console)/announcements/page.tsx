@@ -7,6 +7,7 @@ import { AUDIENCE_LABELS } from "@/components/admin/labels";
 import { requirePageStaff } from "@/server/auth/session";
 import { listAnnouncements } from "@/server/services/admin";
 import { dateTimeJa } from "@/lib/format";
+import { AnnouncementActions } from "./announcement-actions";
 import { AnnouncementForm } from "./announcement-form";
 
 export const metadata: Metadata = { title: "お知らせ管理" };
@@ -38,6 +39,7 @@ export default async function AdminAnnouncementsPage() {
                   </div>
                   <h3 className="mt-2 font-bold break-words">{a.title}</h3>
                   <p className="mt-1 line-clamp-4 text-sm break-words whitespace-pre-wrap text-muted-foreground">{a.body}</p>
+                  <AnnouncementActions item={{ id: a.id, title: a.title, body: a.body, audience: a.audience as "all" | "customers" | "creators", published: a.published_at !== null }} />
                 </AdminCard>
               ))}
             </div>

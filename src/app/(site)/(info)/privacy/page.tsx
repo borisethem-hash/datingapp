@@ -6,8 +6,8 @@ import { getSettings } from "@/server/services/settings";
 export const metadata: Metadata = { title: "プライバシーポリシー", description: "個人情報の取得・利用・管理の方針について定めています。" };
 
 const PROVIDERS = [
-  { name: "Supabase, Inc.", purpose: "会員認証、データベース、画像の保存", country: "米国（データの保存リージョンは運営者が選択）" },
-  { name: "Stripe, Inc. 及びその関連会社", purpose: "クレジットカード決済、出品者の本人確認、報酬の送金", country: "米国ほか" },
+  { name: "Supabase, Inc.", purpose: "会員認証、データベース、画像（本人確認書類を含む）の保存", country: "米国（データの保存リージョンは運営者が選択）" },
+  { name: "Stripe, Inc. 及びその関連会社", purpose: "クレジットカード決済、出品者の受取口座の確認、報酬の送金", country: "米国ほか" },
   { name: "LiveKit, Inc.", purpose: "ブラウザ音声通話の中継（音声は保存されません）", country: "米国ほか" },
   { name: "Resend, Inc.", purpose: "通知メール・認証メールの配信", country: "米国" },
   { name: "Functional Software, Inc.（Sentry）", purpose: "エラーの検知・監視", country: "米国" },
@@ -42,6 +42,10 @@ export default async function PrivacyPage() {
               </>,
               <>
                 <strong>出品者の情報：</strong>表示名、プロフィール文、掲載画像、受付時間、料金設定、報酬の受取口座に関する情報（決済代行事業者が管理します）、本人確認の結果
+              </>,
+              <>
+                <strong>本人確認に関する情報：</strong>本人確認書類の種類と画像、書類を持った本人の顔写真、氏名、生年月日（出品者及び本人確認を申請した会員のみ。画像は非公開で保管し、審査の完了後
+                {s.identityImageRetentionDays > 0 ? `${s.identityImageRetentionDays}日以内に` : "速やかに"}削除します）
               </>,
               <>
                 <strong>決済に関する情報：</strong>決済の日時・金額・状態、領収番号。クレジットカード番号は決済代行事業者が直接取得・管理し、運営者のサーバーには保存されません（保存済みカードの表示のため、カードブランドと下4桁等を参照することがあります）
@@ -190,6 +194,7 @@ export default async function PrivacyPage() {
         <Clauses>
           <li>登録情報は、退会の手続が完了するまで保存します。退会後は、ニックネーム、プロフィール画像、生年月日等の情報を削除又は匿名化します。</li>
           <li>決済、報酬、返金に関する記録は、税法その他の法令に基づく保存義務を果たすため、退会後も法令に定める期間（原則として7年間）保存します。</li>
+          <li>本人確認書類の画像及び顔写真は、審査の完了後{s.identityImageRetentionDays > 0 ? `${s.identityImageRetentionDays}日以内に` : "速やかに"}削除します。退会された場合は、審査の状況にかかわらず直ちに削除します。審査の結果は、退会の手続が完了するまで保存します。</li>
           <li>不正利用防止のための記録（利用停止の履歴等）は、再登録による不正を防止するために必要な期間保存することがあります。</li>
         </Clauses>
       ),

@@ -5,11 +5,12 @@ import { ExternalLink } from "lucide-react";
 import { PageTitle } from "@/components/common/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AdminCard, DemoTag, EmptyRow, KeyValues, Pill } from "@/components/admin/ui";
-import { ROLE_LABELS, accountStatus, creatorStatus, reportStatus } from "@/components/admin/labels";
+import { ROLE_LABELS, accountStatus, creatorStatus, identityStatus, reportStatus } from "@/components/admin/labels";
 import { requirePageStaff } from "@/server/auth/session";
 import { getUserDetail } from "@/server/services/admin";
 import { MODERATION_LABELS, REPORT_CATEGORIES, type ModerationAction } from "@/server/services/reports";
-import { dateTimeJa } from "@/lib/format";
+import { dateTimeJa, yen } from "@/lib/format";
+import { RevokeIdentityButton } from "../../identity/identity-review";
 import { ModerationForm, RoleControls } from "../user-actions";
 
 export const metadata: Metadata = { title: "ユーザー詳細" };
@@ -72,6 +73,30 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
                     "なし"
                   ),
                 },
+                {
+                  label: "本人確認",
+                  value: (
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      {user.identity?.verified_at ? (
+                        <>
+                          <Pill value={{ label: "本人確認済み", tone: "success" }} />
+                          <span className="text-xs text-muted-foreground">{dateTimeJa(user.identity.verified_at)}</span>
+                        </>
+                      ) : (
+                        <Pill value={user.identity?.last_status ? identityStatus(user.identity.last_status) : { label: "未提出", tone: "default" }} />
+                      )}
+                      {user.identity?.last_id && (
+                        <Link href={`/admin/identity/${user.identity.last_id}`} className="text-xs text-primary hover:underline">
+                          申請を見る
+                        </Link>
+                      )}
+                    </span>
+                  ),
+                },
+                { label: "通話回数（購入者として）", value: `${user.totals.calls.toLocaleString("ja-JP")}回` },
+                ...(isAdmin ? [{ label: "お支払いの合計", value: yen(user.totals.spent) }] : []),
+                { label: "ブロックされている数", value: `${user.totals.blocked_by.toLocaleString("ja-JP")}人` },
+                { label: "このユーザーによる通報", value: `${user.totals.reports_made.toLocaleString("ja-JP")}件` },
                 { label: "データ種別", value: user.is_demo ? <DemoTag show /> : "通常" },
               ]}
             />
@@ -143,6 +168,12 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
               <ModerationForm userId={user.id} labels={MODERATION_LABELS} allowed={allowed} />
             )}
           </AdminCard>
+
+          {user.identity?.verified_at && user.status !== "deleted" && !isSelf && (
+            <AdminCard title="本人確認" description="なりすましなどが判明した場合に、本人確認を取り消して再提出を求めます。">
+              <RevokeIdentityButton userId={user.id} nickname={user.nickname} />
+            </AdminCard>
+          )}
 
           {isAdmin && (
             <AdminCard title="管理権限" description="モデレーター・管理者の権限を付与または削除します。">

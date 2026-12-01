@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Download, Flag, LifeBuoy, Scale } from "lucide-react";
+import { ArrowRight, Download } from "lucide-react";
 import { PageTitle, StatCard, StatusPill } from "@/components/common/page";
 import { NativeSelect } from "@/components/common/native-select";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,13 @@ import {
   getCreatorFunnel,
   getCreatorRanking,
   getKpis,
+  getPendingWork,
   getSeries,
   getSourceConversion,
-  listAppeals,
-  listReportsAdmin,
-  listSupportTickets,
-  listVerificationQueue,
 } from "@/server/services/admin";
+import { getServiceStatus } from "@/server/env";
+import { PendingWork } from "@/components/admin/pending-work";
+import { ServiceStatusCard } from "@/components/admin/service-status";
 import { durationJa, percent, yen } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +60,10 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
 
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const range = parseRange({ from: one("from"), to: one("to"), preset: one("preset"), g: one("g") });
-  const [kpiRaw, series, ranking, sources, funnel] = await Promise.all([
+  const services = getServiceStatus();
+  const servicesOk = (["database", "auth", "voice", "payments"] as const).every((k) => services[k] === "ok" || services[k] === "demo");
+  const [work, kpiRaw, series, ranking, sources, funnel] = await Promise.all([
+    getPendingWork(),
     getKpis(range),
     getSeries(range),
     getCreatorRanking(range, 10),
@@ -88,6 +91,13 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           </StatusPill>
         }
       />
+
+      {!servicesOk && <ServiceStatusCard status={services} className="mb-6 border-warning/50" />}
+
+      <h2 className="mb-2 text-sm font-bold text-muted-foreground">対応が必要な項目</h2>
+      <div className="mb-6">
+        <PendingWork work={work} isAdmin />
+      </div>
 
       <RangeSelector range={range} />
 
@@ -230,6 +240,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       </AdminCard>
 
       <AdminCard
+        className="mb-6"
         title="データ出力"
         description="CSV（UTF-8 / BOM付き）でダウンロードします。出力操作は監査ログに記録されます。"
         action={
@@ -259,6 +270,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           ))}
         </div>
       </AdminCard>
+
+      {servicesOk && <ServiceStatusCard status={services} />}
     </>
   );
 }
@@ -311,39 +324,11 @@ function RangeSelector({ range }: { range: DashboardRange }) {
 }
 
 async function ModeratorOverview() {
-  const [reports, queue, appeals, tickets] = await Promise.all([
-    listReportsAdmin("open"),
-    listVerificationQueue(),
-    listAppeals(),
-    listSupportTickets(),
-  ]);
-  const items = [
-    { href: "/admin/reports", label: "未対応の通報", count: reports.length, icon: Flag },
-    { href: "/admin/creators", label: "審査待ちの出品者", count: queue.filter((q) => q.creator_status === "pending_review").length, icon: BadgeCheck },
-    { href: "/admin/reports?tab=appeals", label: "未対応の異議申し立て", count: appeals.filter((a) => a.status === "open").length, icon: Scale },
-    { href: "/admin/support", label: "未対応のお問い合わせ", count: tickets.filter((t) => t.status === "open").length, icon: LifeBuoy },
-  ];
+  const work = await getPendingWork();
   return (
     <>
       <PageTitle title="ダッシュボード" description="対応が必要な項目の件数です。" />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {items.map((i) => (
-          <Link
-            key={i.href}
-            href={i.href}
-            className="group flex items-center gap-4 rounded-2xl border border-border/80 bg-white p-5 shadow-card transition-shadow hover:shadow-lift"
-          >
-            <span className={cn("grid size-11 place-items-center rounded-xl", i.count > 0 ? "bg-warning-soft text-warning" : "bg-secondary text-muted-foreground")}>
-              <i.icon className="size-5" aria-hidden />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm text-muted-foreground">{i.label}</span>
-              <span className="block text-2xl font-bold tabular">{i.count.toLocaleString("ja-JP")}件</span>
-            </span>
-            <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
-          </Link>
-        ))}
-      </div>
+      <PendingWork work={work} isAdmin={false} />
     </>
   );
 }

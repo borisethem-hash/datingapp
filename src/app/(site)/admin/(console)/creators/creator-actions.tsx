@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FormError, describedBy } from "@/components/forms/field";
 import { ConfirmAction, ReasonDialog } from "@/components/admin/dialogs";
-import { inviteCreatorAction, reviewCreatorAction } from "./actions";
+import { inviteCreatorAction, reviewCreatorAction, revokeInvitationAction } from "./actions";
 
 export function ReviewButtons({ creatorId, displayName, identityVerified }: { creatorId: string; displayName: string; identityVerified: boolean }) {
   return (
@@ -48,6 +48,25 @@ export function ReviewButtons({ creatorId, displayName, identityVerified }: { cr
         action={(note) => reviewCreatorAction({ creatorId, decision: "rejected", note })}
       />
     </div>
+  );
+}
+
+export function RevokeInvitationButton({ id, email }: { id: string; email: string }) {
+  return (
+    <ConfirmAction
+      trigger={
+        <Button size="sm" variant="outline">
+          <X aria-hidden />
+          取り消す
+        </Button>
+      }
+      title="この招待を取り消しますか？"
+      description={`${email} 宛ての招待リンクは使用できなくなります。`}
+      confirmLabel="取り消す"
+      destructive
+      success="招待を取り消しました"
+      action={() => revokeInvitationAction(id)}
+    />
   );
 }
 

@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 type Tone = "default" | "success" | "warning" | "danger" | "info";
 
 export const PROFILE_STATUS: Record<string, { label: string; tone: Tone; description: string }> = {
-  draft: { label: "下書き", tone: "default", description: "プロフィールを整えて、審査を申請してください。" },
-  pending_review: { label: "審査中", tone: "info", description: "運営がプロフィール内容を確認しています。結果はお知らせでお届けします。" },
+  draft: { label: "下書き", tone: "default", description: "準備が整ったら審査を申請してください。" },
+  pending_review: { label: "審査中", tone: "info", description: "運営が確認中です。結果はお知らせで届きます。" },
   approved: { label: "承認済み", tone: "success", description: "プロフィール審査は完了しています。" },
-  rejected: { label: "差し戻し", tone: "danger", description: "運営からのコメントを確認し、プロフィールを修正してください。" },
-  suspended: { label: "停止中", tone: "danger", description: "運営により出品が停止されています。お問い合わせください。" },
+  rejected: { label: "差し戻し", tone: "danger", description: "運営のコメントを確認して修正してください。" },
+  suspended: { label: "停止中", tone: "danger", description: "出品が停止されています。" },
   hidden: { label: "非公開", tone: "warning", description: "現在プロフィールは非公開です。" },
 };
 

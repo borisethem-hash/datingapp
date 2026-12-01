@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Ban, Flag, Share2 } from "lucide-react";
+import { Ban, Flag, Share2, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, errorMessage } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 
 export const REPORT_OPTIONS: { value: string; label: string }[] = [
   { value: "spam", label: "迷惑行為" },
@@ -59,7 +60,7 @@ export function ReportDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>通報する</DialogTitle>
-          <DialogDescription>通報者の情報は相手に通知されません。緊急の危険がある場合は警察（110番）にご連絡ください。</DialogDescription>
+          <DialogDescription>相手に通報者は通知されません。緊急時は110番へ。</DialogDescription>
         </DialogHeader>
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-bold">理由</legend>
@@ -111,7 +112,7 @@ export function BlockDialog({ open, onOpenChange, target, name }: { open: boolea
         <DialogHeader>
           <DialogTitle>{name}さんをブロックしますか？</DialogTitle>
           <DialogDescription>
-            ブロックすると、お互いに通話の申し込み・予約・通知ができなくなります。進行中の予約はキャンセルされ、通話中の場合は終了します。ブロックはマイページの設定からいつでも解除できます。
+            お互いに通話・予約・通知ができなくなります（設定からいつでも解除できます）。
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -127,7 +128,60 @@ export function BlockDialog({ open, onOpenChange, target, name }: { open: boolea
   );
 }
 
-export function ProfileSafetyBar({ creatorId, name, shareUrl, canModerate }: { creatorId: string; name: string; shareUrl: string; canModerate: boolean }) {
+/** Removes a block again (the same people can be unblocked from the settings page too). */
+export function UnblockButton({ target, name, size = "sm" }: { target: { creatorId?: string; userId?: string }; name: string; size?: "sm" | "default" }) {
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size={size}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await api("/api/blocks", { body: { ...target, action: "unblock" } });
+          toast.success(`${name}さんのブロックを解除しました`);
+          router.refresh();
+        } catch (e) {
+          toast.error(errorMessage(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <ShieldOff aria-hidden />
+      ブロックを解除
+    </Button>
+  );
+}
+
+/** Report / block a member (shown to the creators they have dealt with). */
+export function MemberSafetyBar({ userId, name, blocked, className }: { userId: string; name: string; blocked: boolean; className?: string }) {
+  const [report, setReport] = useState(false);
+  const [block, setBlock] = useState(false);
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2", className)}>
+      <Button variant="ghost" size="sm" onClick={() => setReport(true)}>
+        <Flag aria-hidden />
+        通報
+      </Button>
+      {blocked ? (
+        <UnblockButton target={{ userId }} name={name} />
+      ) : (
+        <Button variant="ghost" size="sm" onClick={() => setBlock(true)}>
+          <Ban aria-hidden />
+          ブロック
+        </Button>
+      )}
+      <ReportDialog open={report} onOpenChange={setReport} target={{ targetUserId: userId }} />
+      <BlockDialog open={block} onOpenChange={setBlock} target={{ userId }} name={name} />
+    </div>
+  );
+}
+
+export function ProfileSafetyBar({ creatorId, name, shareUrl, canModerate, blocked = false }: { creatorId: string; name: string; shareUrl: string; canModerate: boolean; blocked?: boolean }) {
   const [report, setReport] = useState(false);
   const [block, setBlock] = useState(false);
   async function share() {
@@ -156,10 +210,12 @@ export function ProfileSafetyBar({ creatorId, name, shareUrl, canModerate }: { c
             <Flag aria-hidden />
             通報
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setBlock(true)}>
-            <Ban aria-hidden />
-            ブロック
-          </Button>
+          {!blocked && (
+            <Button variant="ghost" size="sm" onClick={() => setBlock(true)}>
+              <Ban aria-hidden />
+              ブロック
+            </Button>
+          )}
           <ReportDialog open={report} onOpenChange={setReport} target={{ creatorId }} />
           <BlockDialog open={block} onOpenChange={setBlock} target={{ creatorId }} name={name} />
         </>

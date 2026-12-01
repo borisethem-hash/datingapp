@@ -2,10 +2,13 @@ import "server-only";
 import { getDb, maybeOne } from "@/server/db";
 import { getEnv } from "@/server/env";
 import { Errors } from "@/server/errors";
+import { isAdult, isRealDate } from "@/domain/identity";
+import { jstDateString } from "@/domain/time";
 import type { SessionUser } from "@/server/auth/session";
 import { deleteStoredImage, processImage, storagePathFromUrl, storeImage } from "@/server/providers/storage";
 import { getSettings } from "./settings";
 import { terminateSession } from "./calls";
+import { eraseIdentity } from "./identity";
 
 export async function recordConsents(
   userId: string,
@@ -14,10 +17,8 @@ export async function recordConsents(
 ): Promise<void> {
   if (!input.agreeTerms || !input.agreePrivacy) throw Errors.invalid("利用規約とプライバシーポリシーへの同意が必要です");
   if (!input.confirmAdult) throw Errors.invalid("18歳以上であることの確認が必要です");
-  const [y, m, d] = input.dateOfBirth.split("-").map(Number) as [number, number, number];
-  if (!y || !m || !d) throw Errors.invalid("生年月日を入力してください");
-  const adultAt = Date.UTC(y + 18, m - 1, d);
-  if (adultAt > Date.now()) throw Errors.forbidden("本サービスは18歳以上の方のみご利用いただけます");
+  if (!isRealDate(input.dateOfBirth)) throw Errors.invalid("生年月日を正しく入力してください", { fieldErrors: { dateOfBirth: "生年月日を正しく入力してください" } });
+  if (!isAdult(input.dateOfBirth, jstDateString(new Date()))) throw Errors.forbidden("本サービスは18歳以上の方のみご利用いただけます");
   const settings = await getSettings();
   const db = await getDb();
   await db.tx(async (q) => {
@@ -44,8 +45,19 @@ export async function updateProfile(userId: string, input: { nickname: string; b
 }
 
 /** Replaces the avatar. The previous file is removed from storage after the profile points at the new one. */
-export async function updateAvatar(userId: string, file: File): Promise<string> {
-  const processed = await processImage(file, { maxSize: 512 });
+export async function updateAvatar(userId: string, file: Blob): Promise<string> {
+  return saveAvatar(userId, await processAvatar(file));
+}
+
+export type ProcessedAvatar = Awaited<ReturnType<typeof processImage>>;
+
+/** Validates and re-encodes an avatar (WebP, ≤512px, metadata stripped) without storing it. */
+export function processAvatar(file: Blob): Promise<ProcessedAvatar> {
+  return processImage(file, { maxSize: 512 });
+}
+
+/** Stores an already processed avatar and points the profile at it, removing the previous file. */
+export async function saveAvatar(userId: string, processed: ProcessedAvatar): Promise<string> {
   const stored = await storeImage("avatars", userId, processed.buffer, processed.width, processed.height);
   const db = await getDb();
   let previous: string | null = null;
@@ -118,7 +130,7 @@ export async function deleteAccount(user: SessionUser): Promise<void> {
   await db.tx(async (q) => {
     await q.query(
       `update public.profiles set status = 'deleted', nickname = '退会済みユーザー', avatar_url = null, bio = null,
-              date_of_birth = null, deleted_at = now(), notification_prefs = '{}'::jsonb where id = $1`,
+              date_of_birth = null, identity_verified_at = null, deleted_at = now(), notification_prefs = '{}'::jsonb where id = $1`,
       [user.id],
     );
     await q.query("update public.creator_profiles set status = 'hidden' where user_id = $1", [user.id]);
@@ -134,6 +146,7 @@ export async function deleteAccount(user: SessionUser): Promise<void> {
     await q.query("delete from public.notifications where user_id = $1", [user.id]);
   });
   await removeOwnedAvatar(user.id, avatar?.avatar_url ?? null);
+  await eraseIdentity(user.id);
   if (getEnv().demoMode) {
     const { demoDeleteAuthUser } = await import("@/server/auth/demo");
     await demoDeleteAuthUser(user.id);

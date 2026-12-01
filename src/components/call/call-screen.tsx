@@ -114,7 +114,7 @@ export function CallScreen({ initial }: { initial: CallView }) {
     view.status === "active"
       ? "通話中"
       : view.status === "reconnecting"
-        ? `相手の接続を待っています${reconnectLeft !== null ? `（あと${reconnectLeft}秒）` : ""}`
+        ? `${voice.media === "connected" ? "相手の接続を待っています" : "再接続しています"}${reconnectLeft !== null ? `（あと${reconnectLeft}秒・この間の料金はかかりません）` : ""}`
         : voice.media === "connecting"
           ? "接続しています…"
           : "相手の参加を待っています…";
@@ -165,6 +165,16 @@ export function CallScreen({ initial }: { initial: CallView }) {
             <p role="alert" className="mt-4 w-full rounded-lg bg-[#5c1d1d] px-3 py-2 text-sm">
               {voice.error}
             </p>
+          )}
+          {voice.canRejoin && voice.media !== "connected" && voice.media !== "connecting" && live && (
+            <button type="button" onClick={voice.rejoin} className="mt-3 w-full rounded-lg bg-white px-3 py-2.5 text-sm font-bold text-ink">
+              再接続する
+            </button>
+          )}
+          {voice.audioBlocked && voice.media === "connected" && (
+            <button type="button" onClick={voice.enableAudio} className="mt-4 w-full rounded-lg bg-white px-3 py-2.5 text-sm font-bold text-ink">
+              タップして音声をオンにする
+            </button>
           )}
         </div>
 

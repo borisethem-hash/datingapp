@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
+import { Camera, Eye, EyeOff, Loader2, MailCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FormError, describedBy } from "@/components/forms/field";
@@ -25,6 +25,7 @@ import {
   resendConfirmationAction,
   resetPasswordAction,
 } from "./actions";
+import { ACCEPTED_IMAGE_TYPES, prepareImage } from "@/lib/client-image";
 import type { z } from "zod";
 
 /** "Didn't get the e-mail?" helper with a cooldown so it can't be hammered. */
@@ -150,20 +151,121 @@ export function LoginForm({ next, defaultEmail }: { next?: string; defaultEmail?
   );
 }
 
+/** Server Actions accept ~1 MB; a 512px JPEG from prepareImage() is far below this. */
+const MAX_SIGNUP_AVATAR_BYTES = 900 * 1024;
+
+type PickedImage = { blob: Blob; previewUrl: string };
+
+/** Optional profile photo on the sign-up form: square crop + resize in the browser, instant preview. */
+function AvatarPicker({
+  value,
+  onChange,
+  error,
+  onError,
+  disabled,
+}: {
+  value: PickedImage | null;
+  onChange: (v: PickedImage | null) => void;
+  error?: string;
+  onError: (message: string | undefined) => void;
+  disabled?: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(
+    () => () => {
+      if (value) URL.revokeObjectURL(value.previewUrl);
+    },
+    [value],
+  );
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    onError(undefined);
+    setBusy(true);
+    try {
+      const prepared = await prepareImage(file, { maxSize: 512, square: true });
+      if (prepared.blob.size > MAX_SIGNUP_AVATAR_BYTES) {
+        URL.revokeObjectURL(prepared.previewUrl);
+        onError("この画像は使用できません。JPEG・PNG 形式の画像をお試しください");
+        return;
+      }
+      onChange(prepared);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "画像を読み込めませんでした");
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={disabled || busy}
+          aria-label={value ? "アイコン画像を変更" : "アイコン画像を選択"}
+          aria-describedby={error ? "avatar-error" : undefined}
+          className="ring-gradient grid size-24 place-items-center overflow-hidden rounded-full bg-brand-soft text-primary transition hover:opacity-90 disabled:opacity-60"
+        >
+          {busy ? (
+            <Loader2 className="size-6 animate-spin" aria-hidden />
+          ) : value ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
+            <img src={value.previewUrl} alt="" className="size-full object-cover" />
+          ) : (
+            <Camera className="size-7" aria-hidden />
+          )}
+        </button>
+        {value && !busy && (
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            disabled={disabled}
+            aria-label="アイコン画像を取り消す"
+            className="absolute -top-1 -right-1 grid size-7 place-items-center rounded-full border bg-white text-muted-foreground shadow-sm hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+      <span className="text-xs text-muted-foreground">アイコン（任意）</span>
+      {error && (
+        <p id="avatar-error" role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <input
+        ref={inputRef}
+        type="file"
+        name="avatar"
+        accept={ACCEPTED_IMAGE_TYPES}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => pick(e.target.files?.[0])}
+      />
+    </div>
+  );
+}
+
 export function RegisterForm({ next }: { next?: string }) {
   const [message, setMessage] = useState<string>();
   const [sent, setSent] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<PickedImage | null>(null);
+  const [avatarError, setAvatarError] = useState<string>();
   const form = useForm<z.input<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { nickname: "", email: "", password: "", dateOfBirth: "", next },
+    defaultValues: { nickname: "", email: "", password: "", passwordConfirm: "", dateOfBirth: "", next },
   });
   const { register, handleSubmit, formState, setError } = form;
   const onSubmit = handleSubmit(async (values) => {
     setMessage(undefined);
-    const res = await registerAction(values);
+    const res = await registerAction({ ...values, avatar: avatar?.blob });
     if (!res) return;
     if (!res.ok) {
       setMessage(res.message);
+      if (res.fieldErrors?.avatar) setAvatarError(res.fieldErrors.avatar);
       applyServerErrors(res, setError);
     } else if (res.data?.needsConfirmation) setSent(res.data.email);
   });
@@ -189,16 +291,20 @@ export function RegisterForm({ next }: { next?: string }) {
   return (
     <form onSubmit={onSubmit} className="grid gap-4" noValidate>
       <FormError message={message} />
-      <Field id="nickname" label="ニックネーム" required hint="通話相手やレビューに表示されます（本名は不要です）" error={e.nickname?.message}>
-        <Input id="nickname" autoComplete="nickname" maxLength={30} aria-invalid={!!e.nickname} aria-describedby={describedBy("nickname", e.nickname?.message, true)} {...register("nickname")} />
+      <AvatarPicker value={avatar} onChange={setAvatar} error={avatarError} onError={setAvatarError} disabled={formState.isSubmitting} />
+      <Field id="nickname" label="ニックネーム" required error={e.nickname?.message}>
+        <Input id="nickname" autoComplete="nickname" maxLength={30} aria-invalid={!!e.nickname} {...register("nickname")} />
       </Field>
-      <Field id="email" label="メールアドレス" required hint="相手には公開されません" error={e.email?.message}>
+      <Field id="email" label="メールアドレス" required error={e.email?.message}>
         <Input id="email" type="email" autoComplete="email" inputMode="email" aria-invalid={!!e.email} {...register("email")} />
       </Field>
       <Field id="password" label="パスワード" required hint="英字と数字を含む8文字以上" error={e.password?.message}>
-        <PasswordInput id="password" autoComplete="new-password" aria-invalid={!!e.password} {...register("password")} />
+        <PasswordInput id="password" autoComplete="new-password" aria-invalid={!!e.password} aria-describedby={describedBy("password", e.password?.message, true)} {...register("password")} />
       </Field>
-      <Field id="dateOfBirth" label="生年月日" required hint="年齢確認のために使用し、公開されません" error={e.dateOfBirth?.message}>
+      <Field id="passwordConfirm" label="パスワード（確認）" required error={e.passwordConfirm?.message}>
+        <PasswordInput id="passwordConfirm" autoComplete="new-password" aria-invalid={!!e.passwordConfirm} {...register("passwordConfirm")} />
+      </Field>
+      <Field id="dateOfBirth" label="生年月日" required hint="公開されません" error={e.dateOfBirth?.message}>
         <Input id="dateOfBirth" type="date" autoComplete="bday" max={new Date().toISOString().slice(0, 10)} aria-invalid={!!e.dateOfBirth} {...register("dateOfBirth")} />
       </Field>
       <fieldset className="grid gap-2 rounded-xl bg-secondary p-3.5 text-sm">
@@ -237,13 +343,13 @@ export function RegisterForm({ next }: { next?: string }) {
   );
 }
 
-export function OnboardingForm({ nickname }: { nickname: string }) {
+export function OnboardingForm({ nickname, next }: { nickname: string; next?: string }) {
   const [message, setMessage] = useState<string>();
   const form = useForm<z.input<typeof onboardingSchema>>({ resolver: zodResolver(onboardingSchema), defaultValues: { nickname, dateOfBirth: "" } });
   const { register, handleSubmit, formState } = form;
   const e = formState.errors;
   const onSubmit = handleSubmit(async (values) => {
-    const res = await onboardingAction(values);
+    const res = await onboardingAction({ ...values, next });
     if (res && !res.ok) setMessage(res.message);
   });
   return (

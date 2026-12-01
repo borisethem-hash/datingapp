@@ -9,6 +9,9 @@ import { UserAvatar } from "@/components/common/user-avatar";
 import { requirePageUser } from "@/server/auth/session";
 import { getCreatorPublicById, getCreatorSchedules } from "@/server/services/creators";
 import { getSettings } from "@/server/services/settings";
+import { isBlockedEitherWay } from "@/server/services/blocks";
+import { missingCallService, payoutAccountReady } from "@/server/services/readiness";
+import { getDb } from "@/server/db";
 import { jstDateString } from "@/domain/time";
 import { perMinute } from "@/lib/format";
 import { BookingClient } from "./booking-client";
@@ -28,10 +31,17 @@ export default async function BookingPage({ params }: Props) {
   if (!isPublic && creator.user_id !== user.id) notFound();
   const schedules = await getCreatorSchedules(creator.id);
   const hasSchedule = schedules.some((s) => s.is_available);
+  const db = await getDb();
+  const [blocked, accountReady] = await Promise.all([isBlockedEitherWay(db, user.id, creator.user_id), payoutAccountReady(db, creator.id)]);
+  const missing = missingCallService();
 
   let blocker: string | null = null;
   if (creator.user_id === user.id) blocker = "ご自身の予約はできません。";
   else if (user.status !== "active") blocker = "アカウントが利用停止中のため、予約できません。";
+  else if (blocked) blocker = "この出品者は予約できません。";
+  else if (missing) blocker = `${missing}が未設定のため、現在は予約できません。`;
+  else if (!accountReady) blocker = "この出品者は現在予約を受け付けていません。";
+  else if (settings.requireCustomerIdentity && !user.identityVerified) blocker = "予約のご利用には本人確認が必要です。";
   else if (!settings.paymentsEnabled) blocker = "現在、決済の受付を一時停止しているため予約できません。";
   else if (!creator.accepts_reservations || !hasSchedule) blocker = "この出品者は現在予約を受け付けていません。";
 
@@ -53,9 +63,16 @@ export default async function BookingPage({ params }: Props) {
           icon={CalendarX2}
           title={blocker}
           action={
-            <Button asChild variant="outline" className="rounded-full">
-              <Link href={`/creators/${creator.slug}`}>プロフィールに戻る</Link>
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button asChild variant="outline" className="rounded-full">
+                <Link href={`/creators/${creator.slug}`}>プロフィールに戻る</Link>
+              </Button>
+              {settings.requireCustomerIdentity && !user.identityVerified && (
+                <Button asChild className="rounded-full">
+                  <Link href="/mypage/verification">本人確認へ進む</Link>
+                </Button>
+              )}
+            </div>
           }
         />
       ) : (

@@ -17,9 +17,9 @@ const OPTIONS: { value: Kind; label: string; icon: typeof Radio; active: string 
 ];
 
 const HEADLINE: Record<Presence, { title: string; body: string; tone: string }> = {
-  online: { title: "受付中", body: "購入者から今すぐ通話の申し込みが届きます。", tone: "bg-success-soft text-success" },
-  away: { title: "離席中", body: "プロフィールには「離席中」と表示され、即時通話は受け付けません。", tone: "bg-highlight-soft text-highlight-foreground" },
-  offline: { title: "受付停止中", body: "即時通話の申し込みは届きません（予約は受付時間の設定に従います）。", tone: "bg-secondary text-foreground" },
+  online: { title: "受付中", body: "通話の申し込みを受け付けています。", tone: "bg-success-soft text-success" },
+  away: { title: "離席中", body: "今すぐの通話は受け付けません。", tone: "bg-highlight-soft text-highlight-foreground" },
+  offline: { title: "受付停止中", body: "今すぐの通話は受け付けません。", tone: "bg-secondary text-foreground" },
   busy: { title: "通話中", body: "通話が終わると元の状態に戻ります。", tone: "bg-danger-soft text-destructive" },
 };
 
@@ -90,7 +90,7 @@ export function PresenceToggle({ initial, canGoOnline, blockedReason }: { initia
         <p className="text-xs text-muted-foreground">{blockedReason}</p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          受付中はこのサイトを開いたままにしてください。ブラウザを閉じたりスマートフォンがスリープすると、約1分で自動的に受付停止になります。
+          受付中はこのページを開いたままにしてください（閉じると約1分で受付停止）。
         </p>
       )}
     </div>

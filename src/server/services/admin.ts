@@ -7,6 +7,8 @@ import { audit } from "./audit";
 import { presenceSql } from "./presence";
 import { getSettings } from "./settings";
 import { notify } from "./notifications";
+import { terminateSession } from "./calls";
+import { isLive, type CallStatus } from "@/domain/call-state";
 
 export interface Range {
   from: Date;
@@ -152,7 +154,7 @@ export async function getUserDetail(userId: string) {
     [userId],
   );
   if (!user) return null;
-  const [roles, actions, reports, creator] = await Promise.all([
+  const [roles, actions, reports, creator, identity, totals] = await Promise.all([
     db.query<{ role: string }>("select role from public.user_roles where user_id = $1", [userId]),
     db.query<{ id: string; action: string; reason: string; created_at: Date; expires_at: Date | null }>(
       "select id, action, reason, created_at, expires_at from public.moderation_actions where user_id = $1 order by created_at desc limit 20",
@@ -163,8 +165,24 @@ export async function getUserDetail(userId: string) {
       [userId],
     ),
     maybeOne<{ id: string; slug: string; status: string }>(db, "select id, slug, status from public.creator_profiles where user_id = $1", [userId]),
+    maybeOne<{ verified_at: Date | null; last_id: string | null; last_status: string | null }>(
+      db,
+      `select p.identity_verified_at as verified_at, i.id as last_id, i.status as last_status
+       from public.profiles p
+       left join lateral (select id, status from public.identity_verifications x where x.user_id = p.id order by x.created_at desc limit 1) i on true
+       where p.id = $1`,
+      [userId],
+    ),
+    one<{ calls: number; spent: number; blocked_by: number; reports_made: number }>(
+      db,
+      `select (select count(*)::int from public.call_sessions where customer_id = $1 and status = 'completed' and final_amount > 0) as calls,
+              (select coalesce(sum(captured_amount - refunded_amount), 0)::float8 from public.payments where customer_id = $1) as spent,
+              (select count(*)::int from public.blocks where blocked_id = $1) as blocked_by,
+              (select count(*)::int from public.reports where reporter_id = $1) as reports_made`,
+      [userId],
+    ),
   ]);
-  return { ...user, roles: roles.map((r) => r.role), actions, reports, creator };
+  return { ...user, roles: roles.map((r) => r.role), actions, reports, creator, identity, totals };
 }
 
 export async function setRole(actorId: string, userId: string, role: "moderator" | "admin", grant: boolean, ipHash?: string): Promise<void> {
@@ -195,6 +213,94 @@ export async function listCallsAdmin(status: string | undefined, page: number) {
      from public.call_sessions s join public.creator_profiles c on c.id = s.creator_id join public.public_profile_cards pc on pc.id = s.customer_id
      where ($1::text is null or s.status = $1) order by s.created_at desc limit 50 offset $2`,
     [status ?? null, (Math.max(page, 1) - 1) * 50],
+  );
+}
+
+/** Everything needed to judge a dispute about one call: timeline, connection intervals, money, reports. */
+export async function getCallDetail(id: string) {
+  const db = await getDb();
+  const call = await maybeOne<{
+    id: string; status: string; created_at: Date; accepted_at: Date | null; started_at: Date | null; ended_at: Date | null; end_reason: string | null;
+    price_per_minute: number; max_minutes: number; authorized_amount: number; billable_seconds: number | null; billed_minutes: number | null;
+    final_amount: number | null; platform_fee: number | null; creator_earning: number | null; fee_rate_bps: number; is_demo: boolean; reservation_id: string | null;
+    customer_id: string; customer_nickname: string; creator_user_id: string; creator_name: string; creator_slug: string; ended_by: string | null; ended_by_name: string | null;
+  }>(
+    db,
+    `select s.*, pc.nickname as customer_nickname, c.display_name as creator_name, c.slug as creator_slug, eb.nickname as ended_by_name
+     from public.call_sessions s
+     join public.creator_profiles c on c.id = s.creator_id
+     join public.public_profile_cards pc on pc.id = s.customer_id
+     left join public.public_profile_cards eb on eb.id = s.ended_by
+     where s.id = $1`,
+    [id],
+  );
+  if (!call) return null;
+  const [payment, intervals, events, reports] = await Promise.all([
+    maybeOne<{ id: string; status: string; mode: string; authorized_amount: number; captured_amount: number; refunded_amount: number; receipt_number: string | null; provider_intent_id: string | null; failure_message: string | null; authorized_at: Date | null; captured_at: Date | null }>(
+      db,
+      "select id, status, mode, authorized_amount, captured_amount, refunded_amount, receipt_number, provider_intent_id, failure_message, authorized_at, captured_at from public.payments where call_session_id = $1",
+      [id],
+    ),
+    db.query<{ id: string; started_at: Date; ended_at: Date | null }>("select id, started_at, ended_at from public.call_connection_intervals where session_id = $1 order by started_at", [id]),
+    db.query<{ id: string; event_type: string; participant_role: string | null; occurred_at: Date; source: string; payload: Record<string, unknown> }>(
+      "select id, event_type, participant_role, occurred_at, source, payload from public.call_events where session_id = $1 order by occurred_at, created_at limit 500",
+      [id],
+    ),
+    db.query<{ id: string; category: string; status: string; created_at: Date }>("select id, category, status, created_at from public.reports where call_session_id = $1 order by created_at desc", [id]),
+  ]);
+  return { ...call, live: isLive(call.status as CallStatus), payment, intervals, events, reports };
+}
+
+/** Operator ends a running call (connected time up to now is billed) or drops one that has not started. */
+export async function terminateCallByAdmin(actorId: string, id: string, reason: string, ipHash?: string): Promise<void> {
+  if (!reason.trim()) throw Errors.invalid("理由を入力してください");
+  const db = await getDb();
+  const s = await maybeOne<{ status: CallStatus; customer_id: string; creator_user_id: string }>(
+    db,
+    "select status, customer_id, creator_user_id from public.call_sessions where id = $1",
+    [id],
+  );
+  if (!s) throw Errors.notFound("通話が見つかりません");
+  if (!isLive(s.status)) throw Errors.conflict("この通話は既に終了しています");
+  await terminateSession(id, { reason: "admin_terminated", actorId });
+  await audit(db, { actorId, action: "call.terminate", targetType: "call", targetId: id, details: { reason, from: s.status }, ipHash });
+  for (const userId of [s.customer_id, s.creator_user_id]) {
+    await notify({ userId, type: "moderation", title: "運営により通話を終了しました", body: `理由: ${reason.trim()}`, link: `/call/${id}/summary` });
+  }
+}
+
+export async function listDisputesAdmin() {
+  const db = await getDb();
+  return db.query<{ id: string; provider_dispute_id: string; amount: number; reason: string | null; status: string; creator_reversal_amount: number; evidence_due_by: Date | null; closed_at: Date | null; created_at: Date; call_session_id: string; receipt_number: string | null; mode: string; creator_name: string; customer_nickname: string }>(
+    `select d.id, d.provider_dispute_id, d.amount, d.reason, d.status, d.creator_reversal_amount, d.evidence_due_by, d.closed_at, d.created_at,
+            pm.call_session_id, pm.receipt_number, pm.mode, c.display_name as creator_name, pc.nickname as customer_nickname
+     from public.disputes d join public.payments pm on pm.id = d.payment_id join public.creator_profiles c on c.id = pm.creator_id
+     join public.public_profile_cards pc on pc.id = pm.customer_id
+     order by (d.closed_at is null) desc, d.created_at desc limit 200`,
+  );
+}
+
+export async function listProblemWebhooks() {
+  const db = await getDb();
+  return db.query<{ id: string; provider: string; event_id: string; event_type: string; attempts: number; last_error: string | null; received_at: Date }>(
+    "select id, provider, event_id, event_type, attempts, last_error, received_at from public.webhook_events where status = 'failed' order by received_at desc limit 50",
+  );
+}
+
+/** Work waiting for the operators (dashboard + navigation). */
+export async function getPendingWork() {
+  const db = await getDb();
+  return one<{ reports: number; identity: number; creators: number; appeals: number; tickets: number; capture_failed: number; disputes: number; pending_reversals: number; stuck_payouts: number }>(
+    db,
+    `select (select count(*)::int from public.reports where status in ('open', 'in_review')) as reports,
+            (select count(*)::int from public.identity_verifications where status = 'submitted') as identity,
+            (select count(*)::int from public.creator_profiles where status = 'pending_review') as creators,
+            (select count(*)::int from public.appeals where status = 'open') as appeals,
+            (select count(*)::int from public.support_tickets where status = 'open') as tickets,
+            (select count(*)::int from public.payments where status = 'capture_failed') as capture_failed,
+            (select count(*)::int from public.disputes where closed_at is null) as disputes,
+            (select count(*)::int from public.transfers where pending_reversal > 0) as pending_reversals,
+            (select count(*)::int from public.payouts where status = 'processing' and provider_payout_id is null and created_at < now() - interval '20 hours') as stuck_payouts`,
   );
 }
 
@@ -230,8 +336,9 @@ export async function listEarningsAdmin(status: string | undefined) {
 
 export async function listPayoutsAdmin() {
   const db = await getDb();
-  return db.query<{ id: string; status: string; mode: string; amount: number; arrival_date: string | null; failure_message: string | null; created_at: Date; creator_name: string; provider_payout_id: string | null }>(
-    `select po.id, po.status, po.mode, po.amount, po.arrival_date, po.failure_message, po.created_at, c.display_name as creator_name, po.provider_payout_id
+  return db.query<{ id: string; status: string; mode: string; amount: number; arrival_date: string | null; failure_message: string | null; created_at: Date; creator_name: string; provider_payout_id: string | null; needs_review: boolean }>(
+    `select po.id, po.status, po.mode, po.amount, po.arrival_date, po.failure_message, po.created_at, c.display_name as creator_name, po.provider_payout_id,
+            (po.status = 'processing' and po.provider_payout_id is null and po.created_at < now() - interval '20 hours') as needs_review
      from public.payouts po join public.creator_profiles c on c.id = po.creator_id order by po.created_at desc limit 200`,
   );
 }
@@ -331,6 +438,49 @@ export async function listAllCategories() {
   );
 }
 
+type Announcement = { title: string; body: string; audience: "all" | "customers" | "creators" };
+
+async function deliverAnnouncement(a: Announcement): Promise<number> {
+  const db = await getDb();
+  const recipients = await db.query<{ id: string }>(
+    `select p.id from public.profiles p where p.status = 'active'
+     and ($1 = 'all' or ($1 = 'creators' and exists (select 1 from public.user_roles r where r.user_id = p.id and r.role = 'creator'))
+          or ($1 = 'customers' and not exists (select 1 from public.user_roles r where r.user_id = p.id and r.role = 'creator')))
+     limit 5000`,
+    [a.audience],
+  );
+  for (const r of recipients) {
+    await notify({ userId: r.id, type: "announcement", title: a.title, body: a.body.slice(0, 200), link: "/mypage/notifications" });
+  }
+  return recipients.length;
+}
+
+/** Edits an announcement. Publishing a draft notifies its audience once; later edits do not notify again. */
+export async function updateAnnouncement(actorId: string, id: string, input: Announcement & { publish: boolean }, ipHash?: string): Promise<void> {
+  const db = await getDb();
+  const published = await db.tx(async (q) => {
+    const before = await maybeOne<{ published_at: Date | null }>(q, "select published_at from public.announcements where id = $1 for update", [id]);
+    if (!before) throw Errors.notFound("お知らせが見つかりません");
+    const nowPublished = input.publish && !before.published_at;
+    await q.query(
+      "update public.announcements set title = $2, body = $3, audience = $4, published_at = coalesce(published_at, case when $5::boolean then now() end) where id = $1",
+      [id, input.title, input.body, input.audience, input.publish],
+    );
+    await audit(q, { actorId, action: nowPublished ? "announcement.publish" : "announcement.update", targetType: "announcement", targetId: id, details: { title: input.title }, ipHash });
+    return nowPublished;
+  });
+  if (published) await deliverAnnouncement(input);
+}
+
+export async function deleteAnnouncement(actorId: string, id: string, ipHash?: string): Promise<void> {
+  const db = await getDb();
+  await db.tx(async (q) => {
+    const rows = await q.query<{ title: string }>("delete from public.announcements where id = $1 returning title", [id]);
+    if (!rows[0]) throw Errors.notFound("お知らせが見つかりません");
+    await audit(q, { actorId, action: "announcement.delete", targetType: "announcement", targetId: id, details: { title: rows[0].title }, ipHash });
+  });
+}
+
 export async function createAnnouncement(actorId: string, input: { title: string; body: string; audience: "all" | "customers" | "creators"; publish: boolean }, ipHash?: string) {
   const db = await getDb();
   const id = await db.tx(async (q) => {
@@ -342,18 +492,7 @@ export async function createAnnouncement(actorId: string, input: { title: string
     await audit(q, { actorId, action: "announcement.create", targetType: "announcement", targetId: row.id, details: { title: input.title, audience: input.audience }, ipHash });
     return row.id;
   });
-  if (input.publish) {
-    const recipients = await db.query<{ id: string }>(
-      `select p.id from public.profiles p where p.status = 'active'
-       and ($1 = 'all' or ($1 = 'creators' and exists (select 1 from public.user_roles r where r.user_id = p.id and r.role = 'creator'))
-            or ($1 = 'customers' and not exists (select 1 from public.user_roles r where r.user_id = p.id and r.role = 'creator')))
-       limit 5000`,
-      [input.audience],
-    );
-    for (const r of recipients) {
-      await notify({ userId: r.id, type: "announcement", title: input.title, body: input.body.slice(0, 200), link: "/mypage/notifications" });
-    }
-  }
+  if (input.publish) await deliverAnnouncement(input);
   return id;
 }
 

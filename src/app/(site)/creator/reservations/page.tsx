@@ -23,7 +23,9 @@ function ReservationCard({ r, joinWindowMinutes, showActions }: { r: Reservation
   return (
     <li className={cn("rounded-2xl border bg-white p-4 shadow-card", r.status === "pending" ? "border-warning/40" : "border-border/80")}>
       <div className="flex items-start gap-3">
-        <UserAvatar name={r.customer_nickname} src={null} className="size-10" />
+        <Link href={`/members/${r.customer_id}`} aria-label={`${r.customer_nickname}さんのプロフィール`}>
+          <UserAvatar name={r.customer_nickname} src={r.customer_avatar} className="size-10" />
+        </Link>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-heading text-base font-bold tabular">{label}</p>
@@ -31,7 +33,10 @@ function ReservationCard({ r, joinWindowMinutes, showActions }: { r: Reservation
             {r.is_demo && <StatusPill>DEMO</StatusPill>}
           </div>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {r.customer_nickname} さん・{r.duration_minutes}分・{r.price_per_minute.toLocaleString("ja-JP")}円/分
+            <Link href={`/members/${r.customer_id}`} className="font-medium text-primary hover:underline">
+              {r.customer_nickname} さん
+            </Link>
+            ・{r.duration_minutes}分・{r.price_per_minute.toLocaleString("ja-JP")}円/分
             <span className="whitespace-nowrap">（最大 {yen(r.price_per_minute * r.duration_minutes)}）</span>
           </p>
           {r.message && (

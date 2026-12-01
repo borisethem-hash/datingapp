@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageTitle } from "@/components/common/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AdminCard, DemoTag, EmptyRow, FilterLinks, Pagination, Pill, buildHref, enumParam, pageParam, type SearchParams } from "@/components/admin/ui";
@@ -59,8 +60,10 @@ export default async function AdminCallsPage({ searchParams }: { searchParams: S
                 <TableCell className="text-right tabular">{c.billable_seconds !== null ? durationJa(c.billable_seconds) : "-"}</TableCell>
                 <TableCell className="text-right tabular">{c.final_amount !== null ? yen(c.final_amount) : "-"}</TableCell>
                 <TableCell className="text-muted-foreground">{c.end_reason ? (END_REASON_LABELS[c.end_reason] ?? c.end_reason) : "-"}</TableCell>
-                <TableCell className="pr-5 font-mono text-xs text-muted-foreground" title={c.id}>
-                  {c.id.slice(0, 8)}
+                <TableCell className="pr-5">
+                  <Link href={`/admin/calls/${c.id}`} className="font-mono text-xs text-primary hover:underline" title={c.id}>
+                    {c.id.slice(0, 8)}
+                  </Link>
                 </TableCell>
               </TableRow>
             ))}

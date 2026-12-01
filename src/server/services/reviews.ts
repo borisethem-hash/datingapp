@@ -55,6 +55,15 @@ export async function setReviewVisibility(reviewId: string, status: "published" 
   });
 }
 
+export async function listHiddenReviews() {
+  const db = await getDb();
+  return db.query<{ id: string; rating: number; body: string | null; created_at: Date; updated_at: Date; creator_name: string; creator_slug: string; nickname: string; customer_id: string }>(
+    `select r.id, r.rating, r.body, r.created_at, r.updated_at, c.display_name as creator_name, c.slug as creator_slug, pc.nickname, r.customer_id
+     from public.reviews r join public.creator_profiles c on c.id = r.creator_id join public.public_profile_cards pc on pc.id = r.customer_id
+     where r.status = 'hidden' order by r.updated_at desc limit 200`,
+  );
+}
+
 export async function listOwnReviews(userId: string) {
   const db = await getDb();
   return db.query<{ id: string; rating: number; body: string | null; status: string; created_at: Date; creator_name: string; creator_slug: string }>(

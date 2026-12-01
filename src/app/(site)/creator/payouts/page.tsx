@@ -36,7 +36,7 @@ export default async function CreatorPayoutsPage({ searchParams }: Props) {
   const waiting = summary.ledger.pending + summary.ledger.held;
   const payoutsEnabled = Boolean(verification?.payouts_enabled);
   const hasAccount = Boolean(verification?.account_id);
-  const progress = Math.min(100, Math.round((available / settings.minPayoutAmount) * 100));
+  const progress = Math.max(0, Math.min(100, Math.round((available / settings.minPayoutAmount) * 100)));
 
   return (
     <PageContainer narrow>
@@ -54,7 +54,12 @@ export default async function CreatorPayoutsPage({ searchParams }: Props) {
           <h2 id="balance-title" className="text-sm font-bold text-muted-foreground">
             出金可能額
           </h2>
-          <p className="mt-1 font-heading text-3xl font-bold text-primary tabular">{yen(available)}</p>
+          <p className="mt-1 font-heading text-3xl font-bold text-primary tabular">{yen(Math.max(0, available))}</p>
+          {available < 0 && (
+            <p className="mt-2 rounded-xl bg-warning-soft p-3 text-xs text-warning">
+              お支払い済みの報酬に返金などが発生したため、{yen(-available)}が次回以降の報酬から差し引かれます。
+            </p>
+          )}
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary" aria-hidden>
             <div className="h-full rounded-full bg-brand-gradient" style={{ width: `${progress}%` }} />
           </div>

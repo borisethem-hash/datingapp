@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bell, ChevronRight, KeyRound, Mail, ShieldBan, UserRound } from "lucide-react";
+import { Bell, ChevronRight, Gavel, KeyRound, Mail, ShieldBan, UserRound } from "lucide-react";
 import { PageContainer, PageTitle } from "@/components/common/page";
 import { AvatarUploader } from "@/components/mypage/avatar-uploader";
 import { requirePageUser } from "@/server/auth/session";
 import { getOwnProfile } from "@/server/services/users";
 import { listBlocks } from "@/server/services/blocks";
-import { BlockList, DeleteAccount, PasswordForm, ProfileForm } from "./settings-forms";
+import { getOwnModeration, MODERATION_LABELS } from "@/server/services/reports";
+import { dateTimeJa } from "@/lib/format";
+import { AppealForm, BlockList, DeleteAccount, PasswordForm, ProfileForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "プロフィール・設定", robots: { index: false } };
 
@@ -29,7 +31,9 @@ function Section({ icon: Icon, title, description, children }: { icon: typeof Us
 
 export default async function SettingsPage() {
   const user = await requirePageUser("/mypage/settings");
-  const [profile, blocks] = await Promise.all([getOwnProfile(user.id), listBlocks(user.id)]);
+  const [profile, blocks, moderation] = await Promise.all([getOwnProfile(user.id), listBlocks(user.id), getOwnModeration(user.id)]);
+  const contestable = moderation.actions.find((a) => a.action !== "restore" && a.action !== "unhide_profile");
+  const appealed = Boolean(contestable && moderation.appeal && (moderation.appeal.status === "open" || moderation.appeal.moderation_action_id === contestable.id));
   return (
     <PageContainer narrow>
       <PageTitle title="プロフィール・設定" back="/mypage" />
@@ -38,7 +42,43 @@ export default async function SettingsPage() {
           <AvatarUploader name={user.nickname} initialUrl={user.avatarUrl} />
           <hr className="my-6 border-border" />
           <ProfileForm nickname={profile?.nickname ?? user.nickname} bio={profile?.bio ?? null} />
+          <p className="mt-4 text-xs text-muted-foreground">
+            通話・予約をした出品者に表示されます。
+            <Link href={`/members/${user.id}`} className="ml-1 font-medium text-primary hover:underline">
+              相手からの見え方を確認する
+            </Link>
+          </p>
         </Section>
+
+        {moderation.actions.length > 0 && (
+          <Section icon={Gavel} title="運営からの措置・異議申し立て" description="アカウントに対して行われた措置の履歴です。">
+            <ul className="divide-y divide-border rounded-xl border">
+              {moderation.actions.map((a) => (
+                <li key={a.id} className="p-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span className="font-bold">{MODERATION_LABELS[a.action] ?? a.action}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {dateTimeJa(a.created_at)}
+                      {a.expires_at && `（${dateTimeJa(a.expires_at)} まで）`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 whitespace-pre-wrap">{a.reason}</p>
+                </li>
+              ))}
+            </ul>
+            {moderation.appeal && (
+              <div className="mt-4 rounded-xl bg-secondary p-4 text-sm">
+                <p className="font-bold">
+                  異議申し立て：
+                  {moderation.appeal.status === "open" ? "確認中です" : moderation.appeal.status === "accepted" ? "認められました" : "認められませんでした"}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{moderation.appeal.body}</p>
+                {moderation.appeal.response && <p className="mt-2 whitespace-pre-wrap">運営からの回答：{moderation.appeal.response}</p>}
+              </div>
+            )}
+            {contestable && !appealed && <AppealForm />}
+          </Section>
+        )}
 
         <Section icon={Mail} title="ログイン情報">
           <dl className="grid gap-1 rounded-xl bg-secondary p-4 text-sm">

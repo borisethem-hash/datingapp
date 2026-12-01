@@ -1,5 +1,5 @@
 import "server-only";
-import { AccessToken, RoomServiceClient, TrackSource, TrackType, WebhookReceiver } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, ServerError, TrackSource, TrackType, WebhookReceiver } from "livekit-server-sdk";
 import { getEnv } from "@/server/env";
 import type { NormalizedVoiceEvent, VoiceProvider } from "./types";
 
@@ -72,8 +72,11 @@ export const livekitVoiceProvider: VoiceProvider = {
         hasAudio: p.tracks.some((t) => t.type === TrackType.AUDIO),
         joinedAt: p.joinedAt ? new Date(Number(p.joinedAt) * 1000) : null,
       }));
-    } catch {
-      return [];
+    } catch (e) {
+      // A room that no longer exists really is empty; any other failure (timeout, 5xx) is unknown
+      // and must not be reported as "everyone left".
+      if (e instanceof ServerError && (e.status === 404 || e.code === "not_found")) return [];
+      throw e;
     }
   },
   async receiveWebhook(rawBody, authHeader) {

@@ -2,9 +2,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getDb, maybeOne, one } from "@/server/db";
 import { jstStartOfDay, jstStartOfMonth } from "@/domain/time";
-import { getPaymentProvider } from "@/server/providers/payments";
+import { Errors } from "@/server/errors";
+import { getPaymentProvider, isDefinitiveProviderError } from "@/server/providers/payments";
+import { audit } from "./audit";
 import { balances, move } from "./ledger";
-import { notify } from "./notifications";
+import { notify, notifyStaff } from "./notifications";
 import { getSettings } from "./settings";
 
 /** Cron: earnings whose hold period ended become "available" (ledger held -> available). */
@@ -16,7 +18,11 @@ export async function releaseHeldEarnings(): Promise<number> {
   let released = 0;
   for (const e of due) {
     await db.tx(async (q) => {
-      const cur = await one<{ status: string }>(q, "select status from public.earnings where id = $1 for update", [e.id]);
+      const cur = await one<{ status: string; net_amount: number; reversed_amount: number }>(
+        q,
+        "select status, net_amount, reversed_amount from public.earnings where id = $1 for update",
+        [e.id],
+      );
       if (cur.status !== "held") return;
       await q.query("update public.earnings set status = 'available', available_at = now() where id = $1", [e.id]);
       await move(q, {
@@ -25,7 +31,8 @@ export async function releaseHeldEarnings(): Promise<number> {
         entryType: "hold_released",
         from: "held",
         to: "available",
-        amount: e.net_amount - e.reversed_amount,
+        // Read under the lock: a refund may have been booked since the list above was loaded.
+        amount: cur.net_amount - cur.reversed_amount,
         earningId: e.id,
         idempotencyKey: `release:${e.id}`,
         memo: "保留期間終了",
@@ -40,54 +47,67 @@ export async function releaseHeldEarnings(): Promise<number> {
  * Cron: pays out available earnings per creator through the payment provider.
  * Only earnings whose mode matches the active provider (demo / test / live) are touched, so demo
  * money can never reach a real payout. One payout row per run per creator, idempotent by key.
+ *
+ * The amount is the ledger's available balance: refunds and disputes on money that had already been
+ * paid out leave a negative entry there, so they are settled with this payout.
  */
-export async function runPayouts(): Promise<{ created: number; failed: number; skipped: number }> {
+export async function runPayouts(): Promise<{ created: number; failed: number; skipped: number; waitingForFunds: number }> {
   const db = await getDb();
   const settings = await getSettings();
   const provider = await getPaymentProvider();
-  const creators = await db.query<{ creator_id: string; total: number; account_row: string | null; account_id: string | null; payouts_enabled: boolean | null; user_id: string }>(
-    `select e.creator_id, sum(e.net_amount - e.reversed_amount)::int as total,
-            ca.id as account_row, ca.provider_account_id as account_id, ca.payouts_enabled, c.user_id
+  const creators = await db.query<{ creator_id: string; account_row: string | null; account_id: string | null; payouts_enabled: boolean | null }>(
+    `select e.creator_id, ca.id as account_row, ca.provider_account_id as account_id, ca.payouts_enabled
      from public.earnings e
-     join public.creator_profiles c on c.id = e.creator_id
      left join public.connected_accounts ca on ca.creator_id = e.creator_id and ca.mode = e.mode
      where e.status = 'available' and e.mode = $1
-     group by e.creator_id, ca.id, ca.provider_account_id, ca.payouts_enabled, c.user_id`,
+     group by e.creator_id, ca.id, ca.provider_account_id, ca.payouts_enabled`,
     [provider.mode],
   );
   let created = 0;
   let failed = 0;
   let skipped = 0;
+  let waitingForFunds = 0;
   for (const c of creators) {
-    // Never pay out a negative / reversed balance, and respect the minimum payout amount.
-    const ledger = await balances(c.creator_id, provider.mode);
-    const payable = Math.min(c.total, ledger.available);
-    if (payable < settings.minPayoutAmount || !c.account_id || !c.payouts_enabled || !c.account_row) {
+    const accountId = c.account_id;
+    const accountRow = c.account_row;
+    if (!accountId || !accountRow || !c.payouts_enabled) {
       skipped++;
+      continue;
+    }
+    const estimate = (await balances(c.creator_id, provider.mode)).available;
+    if (estimate < settings.minPayoutAmount) {
+      skipped++;
+      continue;
+    }
+    // Card payments need a few days to settle into the connected account. Not an error: try again next run.
+    let funds: number;
+    try {
+      funds = await provider.availableBalance(accountId);
+    } catch (e) {
+      console.warn("[payouts] balance check failed", c.creator_id, e instanceof Error ? e.message : "unknown");
+      failed++;
       continue;
     }
     const payoutId = randomUUID();
     const key = `payout:${c.creator_id}:${payoutId}`;
-    const earningIds = await db.tx(async (q) => {
+    const prepared = await db.tx(async (q): Promise<{ amount: number } | "skip" | "funds"> => {
+      // Serialise payouts of one creator, then read everything under the lock.
+      await q.query("select id from public.connected_accounts where id = $1 for update", [accountRow]);
       const rows = await q.query<{ id: string; amount: number }>(
         `select id, (net_amount - reversed_amount) as amount from public.earnings
          where creator_id = $1 and status = 'available' and mode = $2 order by created_at for update`,
         [c.creator_id, provider.mode],
       );
-      let sum = 0;
-      const picked: { id: string; amount: number }[] = [];
-      for (const r of rows) {
-        if (sum + r.amount > payable) break;
-        sum += r.amount;
-        picked.push(r);
-      }
-      if (sum < settings.minPayoutAmount || picked.length === 0) return null;
+      const total = rows.reduce((sum, r) => sum + r.amount, 0);
+      const amount = Math.min(total, (await balances(c.creator_id, provider.mode, q)).available);
+      if (rows.length === 0 || amount < settings.minPayoutAmount) return "skip";
+      if (amount > funds) return "funds";
       await q.query(
         `insert into public.payouts (id, creator_id, connected_account_id, amount, status, mode, idempotency_key)
          values ($1, $2, $3, $4, 'processing', $5, $6)`,
-        [payoutId, c.creator_id, c.account_row, sum, provider.mode, key],
+        [payoutId, c.creator_id, accountRow, amount, provider.mode, key],
       );
-      for (const r of picked) {
+      for (const r of rows) {
         await q.query("update public.earnings set status = 'processing', payout_id = $2 where id = $1", [r.id, payoutId]);
       }
       await move(q, {
@@ -96,31 +116,24 @@ export async function runPayouts(): Promise<{ created: number; failed: number; s
         entryType: "payout_started",
         from: "available",
         to: "processing",
-        amount: sum,
+        amount,
         payoutId,
         idempotencyKey: `${key}:start`,
-        memo: "出金処理開始",
+        memo: amount < total ? `出金処理開始（返金等の相殺 ${total - amount}円）` : "出金処理開始",
       });
-      return { sum, ids: picked.map((p) => p.id) };
+      return { amount };
     });
-    if (!earningIds) {
+    if (prepared === "funds") {
+      waitingForFunds++;
+      continue;
+    }
+    if (prepared === "skip") {
       skipped++;
       continue;
     }
-    try {
-      const res = await provider.createPayout({
-        accountId: c.account_id,
-        amount: earningIds.sum,
-        idempotencyKey: key,
-        metadata: { payoutId, creatorId: c.creator_id },
-      });
-      await db.query("update public.payouts set provider_payout_id = $2, arrival_date = $3::date where id = $1", [payoutId, res.payoutId, res.arrivalDate]);
-      if (res.status === "paid") await applyPayoutStatus(res.payoutId, "paid", null);
-      created++;
-    } catch (e) {
-      await applyPayoutStatusById(payoutId, "failed", e instanceof Error ? e.message.slice(0, 300) : "payout failed");
-      failed++;
-    }
+    const ok = await sendPayout({ id: payoutId, creatorId: c.creator_id, accountId, amount: prepared.amount, key });
+    if (ok) created++;
+    else failed++;
   }
   // Demo payouts settle on the next run (simulated bank transfer).
   if (provider.kind === "demo") {
@@ -129,7 +142,96 @@ export async function runPayouts(): Promise<{ created: number; failed: number; s
     );
     for (const p of pending) await applyPayoutStatusById(p.id, "paid", null);
   }
-  return { created, failed, skipped };
+  return { created, failed, skipped, waitingForFunds };
+}
+
+/** Hands one prepared payout to the provider. Unknown outcomes stay "processing" for reconcilePayouts(). */
+async function sendPayout(p: { id: string; creatorId: string; accountId: string; amount: number; key: string }): Promise<boolean> {
+  const db = await getDb();
+  const provider = await getPaymentProvider();
+  try {
+    const res = await provider.createPayout({
+      accountId: p.accountId,
+      amount: p.amount,
+      idempotencyKey: p.key,
+      metadata: { payoutId: p.id, creatorId: p.creatorId },
+    });
+    await db.query("update public.payouts set provider_payout_id = $2, arrival_date = $3::date, failure_message = null where id = $1", [p.id, res.payoutId, res.arrivalDate]);
+    if (res.status === "paid") await applyPayoutStatusById(p.id, "paid", null);
+    if (res.status === "failed") await applyPayoutStatusById(p.id, "failed", "payout failed");
+    return res.status !== "failed";
+  } catch (e) {
+    const message = e instanceof Error ? e.message.slice(0, 300) : "payout failed";
+    if (isDefinitiveProviderError(e)) {
+      await applyPayoutStatusById(p.id, "failed", message);
+      await notifyStaff({ title: "出金に失敗しました", body: message, link: "/admin/payouts", adminOnly: true });
+    } else {
+      // Timeout / 5xx: the payout may exist. Repeated later with the same idempotency key.
+      console.error("[payouts] outcome unknown, will be reconciled", p.id, message);
+    }
+    return false;
+  }
+}
+
+/** Idempotency keys are only guaranteed for 24 hours; after that an unanswered payout needs a human. */
+const PAYOUT_RETRY_HOURS = 20;
+
+/** Cron: finishes payouts whose request got no answer and payouts whose webhook never arrived. */
+export async function reconcilePayouts(): Promise<{ resent: number; checked: number; needsReview: number }> {
+  const db = await getDb();
+  const provider = await getPaymentProvider();
+  const rows = await db.query<{ id: string; creator_id: string; amount: number; idempotency_key: string; provider_payout_id: string | null; account_id: string | null; expired: boolean; failure_message: string | null }>(
+    `select po.id, po.creator_id, po.amount, po.idempotency_key, po.provider_payout_id, ca.provider_account_id as account_id, po.failure_message,
+            po.created_at < now() - make_interval(hours => $2) as expired
+     from public.payouts po left join public.connected_accounts ca on ca.id = po.connected_account_id
+     where po.status = 'processing' and po.mode = $1
+       and ((po.provider_payout_id is null and po.created_at < now() - interval '5 minutes')
+            or (po.provider_payout_id is not null and po.updated_at < now() - interval '6 hours'))
+     order by po.updated_at limit 100`,
+    [provider.mode, PAYOUT_RETRY_HOURS],
+  );
+  let resent = 0;
+  let checked = 0;
+  let needsReview = 0;
+  for (const r of rows) {
+    if (!r.account_id) continue;
+    if (!r.provider_payout_id) {
+      if (!r.expired) {
+        await sendPayout({ id: r.id, creatorId: r.creator_id, accountId: r.account_id, amount: r.amount, key: r.idempotency_key });
+        resent++;
+      } else {
+        needsReview++;
+        if (!r.failure_message) {
+          await db.query("update public.payouts set failure_message = '結果未確認：Stripe の管理画面で出金の有無を確認してください' where id = $1", [r.id]);
+          await notifyStaff({ title: "結果を確認できない出金があります", body: `出金ID: ${r.id}`, link: "/admin/payouts", adminOnly: true });
+        }
+      }
+      continue;
+    }
+    try {
+      const state = await provider.retrievePayout(r.account_id, r.provider_payout_id);
+      checked++;
+      if (state.status === "processing") await db.query("update public.payouts set updated_at = now(), arrival_date = coalesce($2::date, arrival_date) where id = $1", [r.id, state.arrivalDate]);
+      else await applyPayoutStatusById(r.id, state.status, state.failureMessage);
+    } catch (e) {
+      console.warn("[payouts] status check failed", r.id, e instanceof Error ? e.message : "unknown");
+    }
+  }
+  return { resent, checked, needsReview };
+}
+
+/** Admin: settles a payout whose outcome could not be determined automatically. */
+export async function resolvePayoutManually(actorId: string, payoutId: string, status: "paid" | "failed", ipHash?: string): Promise<void> {
+  const db = await getDb();
+  const row = await maybeOne<{ id: string }>(
+    db,
+    `select id from public.payouts where id = $1 and status = 'processing' and provider_payout_id is null
+       and created_at < now() - make_interval(hours => $2)`,
+    [payoutId, PAYOUT_RETRY_HOURS],
+  );
+  if (!row) throw Errors.conflict("この出金は手動で処理できる状態ではありません");
+  await applyPayoutStatusById(payoutId, status, status === "failed" ? "運営が未送金と確認" : null);
+  await audit(db, { actorId, action: `payout.resolve.${status}`, targetType: "payout", targetId: payoutId, ipHash });
 }
 
 export async function applyPayoutStatus(providerPayoutId: string, status: "paid" | "failed", failureMessage: string | null): Promise<void> {
@@ -150,6 +252,8 @@ export async function applyPayoutStatusById(payoutId: string, status: "paid" | "
     await q.query("update public.payouts set status = $2, failure_message = $3 where id = $1", [p.id, status, failureMessage]);
     if (status === "paid") {
       await q.query("update public.earnings set status = 'paid', paid_at = now() where payout_id = $1 and status = 'processing'", [p.id]);
+      // Reversed while the payout was in flight: it WAS paid (the reversal is a debt in the ledger).
+      await q.query("update public.earnings set paid_at = now() where payout_id = $1 and status = 'reversed' and paid_at is null", [p.id]);
       await move(q, {
         creatorId: p.creator_id,
         mode: p.mode,
@@ -163,6 +267,7 @@ export async function applyPayoutStatusById(payoutId: string, status: "paid" | "
       });
     } else {
       await q.query("update public.earnings set status = 'available', payout_id = null where payout_id = $1 and status = 'processing'", [p.id]);
+      await q.query("update public.earnings set payout_id = null where payout_id = $1 and status = 'reversed'", [p.id]);
       await move(q, {
         creatorId: p.creator_id,
         mode: p.mode,

@@ -3,9 +3,9 @@
 import { redirect } from "next/navigation";
 import type { AuthError } from "@supabase/supabase-js";
 import { getEnv } from "@/server/env";
-import { Errors } from "@/server/errors";
+import { Errors, isAppError } from "@/server/errors";
 import { rateLimit } from "@/server/services/rate-limit";
-import { recordConsents } from "@/server/services/users";
+import { processAvatar, recordConsents, saveAvatar } from "@/server/services/users";
 import { getCurrentUser, loadSessionUser } from "@/server/auth/session";
 import { getAuthProviders } from "@/server/auth/providers";
 import { forgetRegisteredEmail, rememberRegisteredEmail } from "@/server/auth/registered";
@@ -24,6 +24,8 @@ import {
   type ActionResult,
 } from "@/lib/schemas";
 import { z } from "zod";
+import { isAdult } from "@/domain/identity";
+import { jstDateString } from "@/domain/time";
 
 /** Supabase Auth error codes → messages that are safe to show (no account enumeration). */
 function authErrorMessage(error: AuthError, fallback: string): string {
@@ -135,17 +137,34 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
   const meta = await requestMeta();
   const v = parsed.data;
   const next = v.next ? safeNextPath(v.next) : null;
+  // Optional profile photo, sent as a Blob alongside the fields (already resized in the browser).
+  const rawAvatar = (input as { avatar?: unknown }).avatar;
+  const avatarFile = rawAvatar instanceof Blob && rawAvatar.size > 0 ? rawAvatar : null;
   const result = await runAction(async (): Promise<RegisterOutcome> => {
     await rateLimit(`register:${meta.ipHash ?? "x"}`, 20, 3600);
     const consent = { dateOfBirth: v.dateOfBirth, agreeTerms: v.agreeTerms, agreePrivacy: v.agreePrivacy, confirmAdult: v.confirmAdult };
     // Validate age / consent before creating the account.
-    const [y, m, d] = v.dateOfBirth.split("-").map(Number) as [number, number, number];
-    if (Date.UTC(y + 18, m - 1, d) > Date.now()) throw Errors.forbidden("本サービスは18歳以上の方のみご利用いただけます");
+    if (!isAdult(v.dateOfBirth, jstDateString(new Date()))) throw Errors.forbidden("本サービスは18歳以上の方のみご利用いただけます");
+    // Check the photo before the account exists, so a bad image never leaves a half-created account.
+    let avatar: Awaited<ReturnType<typeof processAvatar>> | null = null;
+    if (avatarFile) {
+      try {
+        avatar = await processAvatar(avatarFile);
+      } catch (e) {
+        if (isAppError(e)) throw Errors.invalid(e.message, { fieldErrors: { avatar: e.message } });
+        throw e;
+      }
+    }
+    /** Everything stored next to the new account: consent records, then the photo. */
+    const complete = async (userId: string) => {
+      await recordConsents(userId, consent, meta);
+      if (avatar) await saveAvatar(userId, avatar);
+    };
     if (getEnv().demoMode) {
       const { demoSignUp, demoCreateSession } = await import("@/server/auth/demo");
       const created = await demoSignUp(v.email, v.password, v.nickname);
       if (created === "exists") throw Errors.conflict("このメールアドレスは既に登録されています");
-      await recordConsents(created.id, consent, meta);
+      await complete(created.id);
       await demoCreateSession(created.id);
       await recordAnalytics({ eventType: "signup", userId: created.id });
       return { next: "session", email: v.email };
@@ -155,9 +174,9 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
       const { createConfirmedAccount, discardAccount } = await import("@/server/auth/accounts");
       const userId = await createConfirmedAccount({ email: v.email, password: v.password, nickname: v.nickname });
       try {
-        await recordConsents(userId, consent, meta);
+        await complete(userId);
       } catch (e) {
-        // Keep sign-up all-or-nothing: an account without its consent records would be half-registered.
+        // Keep sign-up all-or-nothing: an account without its consents / photo would be half-registered.
         await discardAccount(userId);
         throw e;
       }
@@ -183,7 +202,7 @@ export async function registerAction(input: unknown): Promise<ActionResult<{ nee
     }
     // Supabase returns a user with no identities when the e-mail already exists (no enumeration).
     if (data.user && (data.user.identities?.length ?? 0) > 0) {
-      await recordConsents(data.user.id, consent, meta);
+      await complete(data.user.id);
       await recordAnalytics({ eventType: "signup", userId: data.user.id });
     }
     return { next: data.session ? "session" : "confirm", email: v.email };
@@ -277,5 +296,5 @@ export async function onboardingAction(input: unknown): Promise<ActionResult> {
     await recordConsents(user.id, parsed.data, meta);
   });
   if (!result.ok) return result;
-  redirect("/mypage");
+  redirect(safeNextPath(parsed.data.next));
 }

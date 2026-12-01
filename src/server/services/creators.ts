@@ -4,6 +4,7 @@ import { getEnv } from "@/server/env";
 import { Errors, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/server/errors";
 import { validatePrice } from "@/domain/pricing";
 import { presenceSql, type Presence } from "./presence";
+import { missingCallService, payoutAccountReady } from "./readiness";
 import { getSettings } from "./settings";
 import { deleteStoredImage, processImage, storeImage } from "@/server/providers/storage";
 
@@ -101,7 +102,11 @@ function baseCardSql(viewerParam: string, demoParam: string): string {
     join public.verifications v on v.creator_id = c.id and v.status = 'verified'
     join public.profiles p on p.id = c.user_id and p.status = 'active'
     left join public.creator_status cs on cs.creator_id = c.id
-    where c.status = 'approved' and (${demoParam}::boolean or c.is_demo = false)`;
+    where c.status = 'approved' and (${demoParam}::boolean or c.is_demo = false)
+      and (${viewerParam}::uuid is null or not exists (
+        select 1 from public.blocks bl
+        where (bl.blocker_id = ${viewerParam}::uuid and bl.blocked_id = c.user_id)
+           or (bl.blocker_id = c.user_id and bl.blocked_id = ${viewerParam}::uuid)))`;
 }
 
 export async function searchCreators(s: CreatorSearch): Promise<{ items: CreatorCard[]; total: number; page: number; perPage: number }> {
@@ -192,6 +197,10 @@ export interface CreatorDetail extends CreatorCard {
   status: string;
   isPublic: boolean;
   acceptsReservations: boolean;
+  /** Payment, voice and payout account are ready, so a call could really be started. */
+  callable: boolean;
+  blockedByViewer: boolean;
+  blockedViewer: boolean;
 }
 
 export async function getCreatorBySlug(slug: string, viewer: { id: string; isStaff: boolean } | null): Promise<CreatorDetail | null> {
@@ -210,10 +219,14 @@ export async function getCreatorBySlug(slug: string, viewer: { id: string; isSta
       verification_status: string | null;
       account_status: string;
       accepts_reservations: boolean;
+      blocked_by_viewer: boolean;
+      blocked_viewer: boolean;
     }
   >(
     db,
-    `select c.*, ${presenceSql()} as presence, coalesce(v.status, 'unverified') as verification_status,
+    `select c.*, ${presenceSql()} as presence,
+            ($2::uuid is not null and exists (select 1 from public.blocks b where b.blocker_id = $2::uuid and b.blocked_id = c.user_id)) as blocked_by_viewer,
+            ($2::uuid is not null and exists (select 1 from public.blocks b where b.blocker_id = c.user_id and b.blocked_id = $2::uuid)) as blocked_viewer, coalesce(v.status, 'unverified') as verification_status,
             v.status = 'verified' as verified, p.status as account_status,
             (c.accepts_reservations and exists (select 1 from public.creator_schedules s where s.creator_id = c.id and s.is_available)) as reservable,
             ($2::uuid is not null and exists (select 1 from public.favorites f where f.user_id = $2::uuid and f.creator_id = c.id)) as is_favorite,
@@ -259,6 +272,9 @@ export async function getCreatorBySlug(slug: string, viewer: { id: string; isSta
     status: row.status,
     isPublic,
     acceptsReservations: row.accepts_reservations,
+    callable: isPublic && missingCallService() === null && (await payoutAccountReady(db, row.id)),
+    blockedByViewer: row.blocked_by_viewer,
+    blockedViewer: row.blocked_viewer,
   };
 }
 

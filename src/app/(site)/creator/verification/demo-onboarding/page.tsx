@@ -23,7 +23,7 @@ export default async function DemoOnboardingPage() {
           デモ用の本人確認画面（実際の手続きは行われません）
         </div>
         <div className="p-5">
-          <h1 className="text-xl font-bold">本人確認と受取口座の登録</h1>
+          <h1 className="text-xl font-bold">受取口座の登録</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             本番環境では、この画面の代わりに決済代行会社 Stripe の画面が開き、以下の情報を入力します。デモでは入力を省略して完了できます。
           </p>

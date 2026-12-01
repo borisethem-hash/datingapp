@@ -18,6 +18,7 @@ export interface SessionUser {
   isDemo: boolean;
   termsAccepted: boolean;
   ageConfirmed: boolean;
+  identityVerified: boolean;
   creatorId: string | null;
   creatorSlug: string | null;
   creatorStatus: string | null;
@@ -36,6 +37,7 @@ interface ProfileRow {
   is_demo: boolean;
   terms_accepted_at: Date | null;
   age_confirmed_at: Date | null;
+  identity_verified_at: Date | null;
   roles: Role[] | null;
   creator_id: string | null;
   creator_slug: string | null;
@@ -47,7 +49,7 @@ export async function loadSessionUser(userId: string): Promise<Omit<SessionUser,
   const row = await maybeOne<ProfileRow>(
     db,
     `select p.id, u.email, p.nickname, p.avatar_url, p.status, p.suspended_until, p.is_demo,
-            p.terms_accepted_at, p.age_confirmed_at,
+            p.terms_accepted_at, p.age_confirmed_at, p.identity_verified_at,
             (select coalesce(json_agg(r.role), '[]'::json) from public.user_roles r where r.user_id = p.id) as roles,
             c.id as creator_id, c.slug as creator_slug, c.status as creator_status
      from public.profiles p
@@ -77,6 +79,7 @@ export async function loadSessionUser(userId: string): Promise<Omit<SessionUser,
     isDemo: row.is_demo,
     termsAccepted: row.terms_accepted_at !== null,
     ageConfirmed: row.age_confirmed_at !== null,
+    identityVerified: row.identity_verified_at !== null,
     creatorId: row.creator_id,
     creatorSlug: row.creator_slug,
     creatorStatus: row.creator_status,

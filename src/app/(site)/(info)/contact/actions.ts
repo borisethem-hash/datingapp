@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/server/auth/session";
 import { requestMeta, runAction } from "@/server/http/action";
 import { rateLimit } from "@/server/services/rate-limit";
 import { createSupportTicket } from "@/server/services/users";
+import { notifyStaff } from "@/server/services/notifications";
 import { getSettings } from "@/server/services/settings";
 import { sendEmail } from "@/server/providers/email";
 import { contactSchema, zodFieldErrors, type ActionResult } from "@/lib/schemas";
@@ -35,6 +36,7 @@ export async function submitContactAction(input: unknown): Promise<ActionResult<
       body: v.body,
     });
     const reference = id.replace(/-/g, "").slice(0, 8).toUpperCase();
+    await notifyStaff({ title: "新しいお問い合わせがあります", body: `${CONTACT_CATEGORIES[v.category]}：${v.subject}`, link: "/admin/support" });
 
     // Best-effort notice to the operator's inbox (fixed recipient, never the submitter's address).
     const settings = await getSettings();

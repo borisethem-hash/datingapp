@@ -20,7 +20,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
   return (
     <AuthShell
       title="無料会員登録"
-      description="登録は無料です。通話料金は話した分だけ。ご利用は18歳以上の方に限ります。"
+      description="登録無料・18歳以上の方が対象です"
       showTrust
     >
       <div className="grid gap-6">

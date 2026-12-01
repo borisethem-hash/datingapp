@@ -9,7 +9,8 @@ import { requirePageStaff } from "@/server/auth/session";
 import { listCreatorsAdmin, listVerificationQueue } from "@/server/services/admin";
 import { getServiceStatus } from "@/server/env";
 import { dateTimeJa, perMinute } from "@/lib/format";
-import { InviteForm, ReviewButtons } from "./creator-actions";
+import { listInvitations } from "@/server/services/verification";
+import { InviteForm, ReviewButtons, RevokeInvitationButton } from "./creator-actions";
 
 export const metadata: Metadata = { title: "出品者審査" };
 
@@ -177,16 +178,65 @@ async function AllView({ status }: { status: string | undefined }) {
   );
 }
 
-function InviteView() {
+async function InviteView() {
   const status = getServiceStatus();
+  const rows = await listInvitations();
+  const now = requestTime();
+  const state = (r: (typeof rows)[number]) =>
+    r.accepted_at
+      ? { label: "登録済み", tone: "success" as const }
+      : r.revoked_at
+        ? { label: "取り消し済み", tone: "default" as const }
+        : r.expires_at.getTime() < now
+          ? { label: "期限切れ", tone: "default" as const }
+          : { label: "招待中", tone: "info" as const };
   return (
-    <AdminCard
-      title="出品者を招待"
-      description="招待リンクから登録すると、一般募集を停止している場合でも出品者として登録できます。招待されたメールアドレスでのログインが必要です。"
-    >
-      <InviteForm emailReady={status.email === "ok" || status.email === "demo"} />
-    </AdminCard>
+    <div className="grid gap-6">
+      <AdminCard
+        title="出品者を招待"
+        description="招待リンクから登録すると、一般募集を停止している場合でも出品者として登録できます。招待されたメールアドレスでのログインが必要です。"
+      >
+        <InviteForm emailReady={status.email === "ok" || status.email === "demo"} />
+      </AdminCard>
+      <AdminCard title="招待の一覧" flush>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-5">招待日時</TableHead>
+              <TableHead>メールアドレス</TableHead>
+              <TableHead>状態</TableHead>
+              <TableHead>有効期限</TableHead>
+              <TableHead>登録した会員</TableHead>
+              <TableHead className="pr-5">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && <EmptyRow colSpan={6}>招待はまだありません</EmptyRow>}
+            {rows.map((r) => {
+              const s = state(r);
+              return (
+                <TableRow key={r.id}>
+                  <TableCell className="pl-5 text-muted-foreground">{dateTimeJa(r.created_at)}</TableCell>
+                  <TableCell>{r.email}</TableCell>
+                  <TableCell>
+                    <Pill value={s} />
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{dateTimeJa(r.expires_at)}</TableCell>
+                  <TableCell>{r.accepted_nickname ?? "-"}</TableCell>
+                  <TableCell className="pr-5">{s.label === "招待中" ? <RevokeInvitationButton id={r.id} email={r.email} /> : <span className="text-xs text-muted-foreground">-</span>}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </AdminCard>
+    </div>
   );
+}
+
+/** Wall-clock time of this (dynamic, per-request) render. */
+function requestTime(): number {
+  return Date.now();
 }
 
 function PreviewLink({ slug, name }: { slug: string; name: string }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PhoneCall } from "lucide-react";
 import type { CreatorCard as CreatorCardData } from "@/server/services/creators";
@@ -25,7 +25,13 @@ export function OnlineRail({ initial }: { initial: CreatorCardData[] }) {
     }, 20_000);
     return () => clearInterval(t);
   }, [refresh]);
-  useRealtime("creator_status", null, () => void refresh());
+  const seen = useRef(new Map<string, unknown>(initial.map((c) => [c.id, "online"])));
+  useRealtime("creator_status", null, (row) => {
+    const id = String(row.creator_id ?? "");
+    if (seen.current.get(id) === row.status) return; // heartbeat only
+    seen.current.set(id, row.status);
+    void refresh();
+  });
 
   if (items.length === 0) {
     return (

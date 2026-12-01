@@ -10,6 +10,7 @@ import {
   CreditCard,
   Download,
   Flag,
+  IdCard,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
@@ -41,6 +42,7 @@ const GROUPS: NavGroup[] = [
     label: "運用",
     items: [
       { href: "/admin", label: "ダッシュボード", icon: LayoutDashboard },
+      { href: "/admin/identity", label: "本人確認", icon: IdCard },
       { href: "/admin/creators", label: "出品者審査", icon: BadgeCheck },
       { href: "/admin/users", label: "ユーザー", icon: Users },
       { href: "/admin/reports", label: "通報・異議申し立て", icon: Flag },

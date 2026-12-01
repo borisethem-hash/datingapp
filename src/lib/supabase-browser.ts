@@ -16,7 +16,9 @@ function browserClient(url: string, key: string): SupabaseClient {
  * Supabase Realtime subscription (RLS applies). Used as an accelerator: callers also poll, so the
  * UI stays correct when Realtime is unavailable (demo mode, blocked WebSockets, background tabs).
  */
-export function useRealtime(table: string, filter: string | null, onChange: () => void, enabled = true): void {
+export type RealtimeRow = Record<string, unknown>;
+
+export function useRealtime(table: string, filter: string | null, onChange: (row: RealtimeRow) => void, enabled = true): void {
   const { supabaseUrl, supabaseAnonKey } = useAppConfig();
   const cb = useRef(onChange);
   useEffect(() => {
@@ -27,7 +29,7 @@ export function useRealtime(table: string, filter: string | null, onChange: () =
     const sb = browserClient(supabaseUrl, supabaseAnonKey);
     const channel = sb
       .channel(`rt:${table}:${filter ?? "all"}:${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table, ...(filter ? { filter } : {}) }, () => cb.current())
+      .on("postgres_changes", { event: "*", schema: "public", table, ...(filter ? { filter } : {}) }, (p) => cb.current((p.new ?? {}) as RealtimeRow))
       .subscribe();
     return () => {
       void sb.removeChannel(channel);

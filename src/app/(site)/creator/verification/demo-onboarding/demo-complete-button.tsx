@@ -26,7 +26,7 @@ export function DemoCompleteButton() {
         }
       >
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <CircleCheck aria-hidden />}
-        本人確認を完了する（デモ）
+        登録を完了する（デモ）
       </Button>
     </div>
   );

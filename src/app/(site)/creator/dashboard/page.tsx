@@ -27,6 +27,8 @@ import { MAX_CREATOR_IMAGES, getCreatorSchedules, getOwnCreatorProfile } from "@
 import { getVerificationState } from "@/server/services/verification";
 import { getEarningsSummary } from "@/server/services/earnings";
 import { getPresence } from "@/server/services/presence";
+import { missingCallService, payoutAccountReady } from "@/server/services/readiness";
+import { getDb } from "@/server/db";
 import { listReservations, RESERVATION_STATUS_LABELS } from "@/server/services/reservations";
 import { durationJa, shortDateTimeJa, yen } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -37,19 +39,22 @@ type Props = { searchParams: Promise<{ welcome?: string }> };
 
 export default async function CreatorDashboardPage({ searchParams }: Props) {
   const [user, sp] = await Promise.all([requirePageCreator("/creator/dashboard"), searchParams]);
-  const [own, verification, summary, presence, schedules, upcoming] = await Promise.all([
+  const [own, verification, summary, presence, schedules, upcoming, accountReady] = await Promise.all([
     getOwnCreatorProfile(user.creatorId),
     getVerificationState(user.creatorId),
     getEarningsSummary(user.creatorId),
     getPresence(user.creatorId),
     getCreatorSchedules(user.creatorId),
     listReservations(user.id, "creator", "upcoming"),
+    getDb().then((db) => payoutAccountReady(db, user.creatorId)),
   ]);
   const p = own.profile;
   const vStatus = verification?.status ?? "unverified";
   const verified = vStatus === "verified";
   const approved = p.status === "approved";
+  const missingService = missingCallService();
   const live = approved && verified && user.status === "active";
+  const canGoOnline = live && !missingService && accountReady;
   const introLength = p.introduction?.length ?? 0;
   const weeklyCount = schedules.filter((s) => s.kind === "weekly").length;
   const pendingReservations = upcoming.filter((r) => r.status === "pending");
@@ -57,45 +62,47 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
 
   let blockedReason: string | undefined;
   if (user.status !== "active") blockedReason = "アカウントが利用停止中のため、受付を開始できません。";
-  else if (!approved && !verified) blockedReason = "本人確認とプロフィール審査が完了すると、受付を開始できます。";
-  else if (!approved) blockedReason = "プロフィール審査が完了すると、受付を開始できます。";
-  else if (!verified) blockedReason = "本人確認が完了すると、受付を開始できます。";
+  else if (!approved && !verified) blockedReason = "本人確認と審査の完了後に受付できます。";
+  else if (!approved) blockedReason = "審査の完了後に受付できます。";
+  else if (!verified) blockedReason = "本人確認の完了後に受付できます。";
+  else if (missingService) blockedReason = `${missingService}が未設定のため、受付を開始できません（運営者による設定が必要です）。`;
+  else if (!accountReady) blockedReason = "報酬の受取口座の登録後に受付できます。";
 
   const steps: { title: string; detail: string; done: boolean; inProgress?: boolean; optional?: boolean; href?: string; action?: React.ReactNode }[] = [
     {
       title: "プロフィール写真を登録する",
-      detail: own.images.length > 0 ? `${own.images.length}枚登録済み（最大${MAX_CREATOR_IMAGES}枚）` : "顔がわかる写真やイメージ画像を1枚以上",
+      detail: own.images.length > 0 ? `${own.images.length}/${MAX_CREATOR_IMAGES}枚` : "1枚以上",
       done: own.images.length > 0,
       href: "/creator/profile#images",
     },
     {
       title: "自己紹介を書く",
-      detail: introLength >= 20 ? `${introLength}文字` : `20文字以上（現在${introLength}文字）`,
+      detail: introLength >= 20 ? `${introLength}文字` : `20文字以上（${introLength}文字）`,
       done: introLength >= 20,
       href: "/creator/profile#profile",
     },
     {
       title: "カテゴリーを選ぶ",
-      detail: own.categoryIds.length > 0 ? `${own.categoryIds.length}件選択中` : "話せるテーマを1つ以上",
+      detail: own.categoryIds.length > 0 ? `${own.categoryIds.length}件` : "1つ以上",
       done: own.categoryIds.length > 0,
       href: "/creator/profile#profile",
     },
     {
       title: "本人確認を完了する",
-      detail: verified ? "完了しました" : vStatus === "unverified" ? "決済代行会社（Stripe）で本人確認と受取口座を登録" : `状態：${vStatus === "pending" ? "確認中" : vStatus === "requires_action" ? "追加情報が必要" : "否認"}`,
+      detail: verified ? "完了" : vStatus === "unverified" ? "本人確認書類の提出など" : vStatus === "pending" ? "確認中" : vStatus === "requires_action" ? "追加情報が必要" : "否認",
       done: verified,
       inProgress: vStatus === "pending",
       href: "/creator/verification",
     },
     {
+      title: "報酬の受取口座を登録する",
+      detail: accountReady ? "完了" : "Stripe の画面で登録",
+      done: accountReady,
+      href: "/creator/verification#account-title",
+    },
+    {
       title: "プロフィールの審査を申請する",
-      detail: approved
-        ? "承認されました"
-        : p.status === "pending_review"
-          ? "審査中です。結果はお知らせでお届けします"
-          : p.status === "rejected"
-            ? "差し戻されました。内容を修正してください"
-            : "写真・自己紹介・カテゴリーの登録後に申請できます",
+      detail: approved ? "承認済み" : p.status === "pending_review" ? "審査中" : p.status === "rejected" ? "差し戻し（要修正）" : "上の3項目の完了後に申請",
       done: approved,
       inProgress: p.status === "pending_review",
       action:
@@ -103,7 +110,7 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
     },
     {
       title: "予約の受付時間を設定する",
-      detail: weeklyCount > 0 ? `毎週${weeklyCount}枠を設定済み` : "設定すると予約を受け付けられます",
+      detail: weeklyCount > 0 ? `毎週${weeklyCount}枠` : "予約を受け付ける場合",
       done: weeklyCount > 0,
       optional: true,
       href: "/creator/schedule",
@@ -120,15 +127,14 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
     { href: "/creator/earnings", label: "売上", icon: Wallet },
     { href: "/creator/payouts", label: "出金", icon: Banknote },
     { href: "/creator/reviews", label: "レビュー", icon: MessageSquareText },
-    { href: "/creator/verification", label: "本人確認", icon: BadgeCheck },
+    { href: "/creator/verification", label: "本人確認・口座", icon: BadgeCheck },
   ];
 
   return (
     <PageContainer>
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted-foreground">出品者ダッシュボード</p>
-          <h1 className="text-xl md:text-2xl">{p.display_name}さん、おつかれさまです</h1>
+          <h1 className="text-xl md:text-2xl">ダッシュボード</h1>
         </div>
         <Button asChild variant="outline" size="sm" className="rounded-full">
           <Link href={`/creators/${p.slug}`}>
@@ -143,7 +149,7 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
           <PartyPopper className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
           <div className="text-sm">
             <p className="font-bold">出品者登録が完了しました！</p>
-            <p className="mt-0.5 text-muted-foreground">下のチェックリストに沿って準備を進めると、通話の受付を開始できます。</p>
+            <p className="mt-0.5 text-muted-foreground">下の準備を完了すると受付を開始できます。</p>
           </div>
         </div>
       )}
@@ -167,14 +173,14 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
             <h2 id="presence-title" className="mb-3 text-base font-bold">
               受付状態
             </h2>
-            <PresenceToggle initial={presence} canGoOnline={live} blockedReason={blockedReason} />
+            <PresenceToggle initial={presence} canGoOnline={canGoOnline} blockedReason={blockedReason} />
           </Panel>
 
-          {!live || weeklyCount === 0 ? (
+          {!live || !accountReady || weeklyCount === 0 ? (
             <Panel labelledBy="checklist-title">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 id="checklist-title" className="text-base font-bold">
-                  受付開始までのチェックリスト
+                  受付開始までの準備
                 </h2>
                 <span className="text-sm font-bold text-primary tabular">
                   {doneCount} / {required.length}
@@ -274,7 +280,7 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
               </div>
             </dl>
             <p className={cn("mt-4 rounded-xl p-3 text-xs", live ? "bg-success-soft text-success" : "bg-secondary text-muted-foreground")}>
-              {live ? "プロフィールは公開中です。受付中にすると購入者から通話が届きます。" : (PROFILE_STATUS[p.status]?.description ?? "準備中です。")}
+              {live ? "公開中です。" : (PROFILE_STATUS[p.status]?.description ?? "準備中です。")}
             </p>
           </Panel>
 

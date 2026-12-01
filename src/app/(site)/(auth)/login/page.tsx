@@ -33,14 +33,13 @@ export default async function LoginPage({
   const registeredEmail = sp.registered ? await readRegisteredEmail() : undefined;
   return (
     <AuthShell
-      title={sp.registered ? "登録が完了しました" : "おかえりなさい"}
-      description={sp.registered ? "続けてログインすると、すぐにご利用いただけます。" : "ログインして、話したい人とつながりましょう。"}
-      showTrust
+      title={sp.registered ? "登録が完了しました" : "ログイン"}
+      description={sp.registered ? "続けてログインしてください。" : undefined}
     >
       {sp.registered && (
         <Notice tone="success">
           <PartyPopper className="mt-0.5 size-4 shrink-0" aria-hidden />
-          確認メールの手続きは不要です。登録したパスワードを入力してログインしてください。
+          確認メールの手続きは不要です。
         </Notice>
       )}
       {sp.reset && (

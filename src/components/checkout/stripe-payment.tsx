@@ -58,6 +58,45 @@ export function StripePayment(props: { publishableKey: string; clientSecret: str
   );
 }
 
+function SetupInner({ returnUrl, onSaved, onCancel, onError }: { returnUrl: string; onSaved: () => void; onCancel: () => void; onError: (m: string) => void }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!stripe || !elements) return;
+    setBusy(true);
+    const { error } = await stripe.confirmSetup({ elements, redirect: "if_required", confirmParams: { return_url: returnUrl } });
+    setBusy(false);
+    if (error) onError(error.message ?? "カードを登録できませんでした");
+    else onSaved();
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never" } }} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          キャンセル
+        </Button>
+        <Button type="submit" disabled={!stripe || busy}>
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}
+          カードを登録する
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Adds a card to the customer without charging it (SetupIntent). */
+export function StripeCardSetup(props: { publishableKey: string; clientSecret: string; returnUrl: string; onSaved: () => void; onCancel: () => void; onError: (m: string) => void }) {
+  const stripe = useMemo(() => getStripe(props.publishableKey), [props.publishableKey]);
+  return (
+    <Elements stripe={stripe} options={{ clientSecret: props.clientSecret, locale: "ja", appearance: { theme: "stripe", variables: { borderRadius: "8px", fontFamily: "Noto Sans JP, sans-serif" } } }}>
+      <SetupInner returnUrl={props.returnUrl} onSaved={props.onSaved} onCancel={props.onCancel} onError={props.onError} />
+    </Elements>
+  );
+}
+
 /** Saved card that needs 3-D Secure: let Stripe.js run the authentication step. */
 export async function handleNextAction(publishableKey: string, clientSecret: string): Promise<string | null> {
   const stripe = await getStripe(publishableKey);

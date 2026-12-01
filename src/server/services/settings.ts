@@ -60,5 +60,9 @@ export async function updateSettings(
     });
   });
   invalidateSettingsCache();
+  if (parsed.data.identityMethod !== current.identityMethod) {
+    const { refreshAllVerifications } = await import("./verification");
+    await refreshAllVerifications();
+  }
   return parsed.data;
 }

@@ -7,10 +7,13 @@ import { getPaymentProvider } from "@/server/providers/payments";
 import { sendEmail } from "@/server/providers/email";
 import type { SessionUser } from "@/server/auth/session";
 import { audit } from "./audit";
-import { notify } from "./notifications";
+import { notify, notifyStaff } from "./notifications";
 import { getSettings } from "./settings";
+import { combineIdentity, isAdult, type IdentityStatus } from "@/domain/identity";
+import { jstDateString } from "@/domain/time";
+import type { PlatformSettings } from "@/domain/settings";
 
-export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected" | "requires_action";
+export type VerificationStatus = IdentityStatus;
 
 export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
   unverified: "未確認",
@@ -19,13 +22,6 @@ export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
   rejected: "否認",
   requires_action: "追加情報が必要",
 };
-
-function isAdult(dob: string | null, now = new Date()): boolean {
-  if (!dob) return false;
-  const [y, m, d] = dob.split("-").map(Number) as [number, number, number];
-  const eighteen = new Date(Date.UTC(y + 18, m - 1, d));
-  return eighteen.getTime() <= now.getTime();
-}
 
 // ---------------------------------------------------------------------------
 // Creator application / invitation
@@ -42,7 +38,7 @@ export async function applyAsCreator(user: SessionUser, input: CreatorApplicatio
   const settings = await getSettings();
   if (user.creatorId) throw Errors.conflict("既に出品者として登録されています");
   if (!input.agreeCreatorTerms) throw Errors.invalid("出品者利用規約への同意が必要です");
-  if (!isAdult(input.dateOfBirth)) throw Errors.invalid("出品者として登録できるのは18歳以上の方のみです");
+  if (!isAdult(input.dateOfBirth, jstDateString(new Date()))) throw Errors.invalid("出品者として登録できるのは18歳以上の方のみです");
   const db = await getDb();
   let invitationId: string | null = null;
   if (input.inviteToken) {
@@ -70,17 +66,24 @@ export async function applyAsCreator(user: SessionUser, input: CreatorApplicatio
       await q.query("insert into public.creator_status (creator_id) values ($1)", [creator.id]);
       await q.query(
         "insert into public.verifications (creator_id, user_id, status, provider) values ($1, $2, 'unverified', $3)",
-        [creator.id, user.id, getEnv().demoMode ? "demo" : "stripe_connect"],
+        [creator.id, user.id, getEnv().demoMode ? "demo" : settings.identityMethod === "stripe" ? "stripe_connect" : "document"],
       );
       await q.query("insert into public.user_roles (user_id, role) values ($1, 'creator') on conflict do nothing", [user.id]);
-      await q.query("update public.profiles set date_of_birth = $2::date where id = $1", [user.id, input.dateOfBirth]);
+      // A date of birth confirmed from an ID document is never overwritten by a self-declared one.
+      await q.query("update public.profiles set date_of_birth = $2::date where id = $1 and identity_verified_at is null", [user.id, input.dateOfBirth]);
       await q.query(
         "insert into public.legal_consents (user_id, document, version, ip_hash, user_agent) values ($1, 'creator_terms', $2, $3, $4)",
         [user.id, settings.termsVersion, meta.ipHash ?? null, meta.userAgent?.slice(0, 300) ?? null],
       );
       if (invitationId) {
-        await q.query("update public.creator_invitations set accepted_at = now(), accepted_by = $2 where id = $1", [invitationId, user.id]);
+        const used = await q.query(
+          "update public.creator_invitations set accepted_at = now(), accepted_by = $2 where id = $1 and accepted_at is null and revoked_at is null returning id",
+          [invitationId, user.id],
+        );
+        if (used.length === 0) throw Errors.conflict("この招待リンクは既に使用されています");
       }
+      // Members who already verified their identity do not have to do it again.
+      await refreshCreatorVerification(q, creator.id, settings);
       return creator.id;
     });
   } catch (e) {
@@ -115,7 +118,30 @@ export async function submitForReview(creatorId: string): Promise<"pending_revie
   }
   await db.query("update public.creator_profiles set status = 'pending_review', review_note = null where id = $1", [creatorId]);
   await db.query("update public.verifications set profile_review_status = 'pending' where creator_id = $1", [creatorId]);
+  const who = await maybeOne<{ display_name: string }>(db, "select display_name from public.creator_profiles where id = $1", [creatorId]);
+  await notifyStaff({ title: "出品者プロフィールの審査申請があります", body: `${who?.display_name ?? ""} さん`, link: "/admin/creators" });
   return "pending_review";
+}
+
+export async function listInvitations() {
+  const db = await getDb();
+  return db.query<{ id: string; email: string; created_at: Date; expires_at: Date; accepted_at: Date | null; revoked_at: Date | null; accepted_nickname: string | null }>(
+    `select i.id, i.email, i.created_at, i.expires_at, i.accepted_at, i.revoked_at, pc.nickname as accepted_nickname
+     from public.creator_invitations i left join public.public_profile_cards pc on pc.id = i.accepted_by
+     order by i.created_at desc limit 200`,
+  );
+}
+
+export async function revokeInvitation(actorId: string, id: string, ipHash?: string): Promise<void> {
+  const db = await getDb();
+  await db.tx(async (q) => {
+    const rows = await q.query<{ id: string }>(
+      "update public.creator_invitations set revoked_at = now() where id = $1 and accepted_at is null and revoked_at is null returning id",
+      [id],
+    );
+    if (rows.length === 0) throw Errors.conflict("この招待は取り消せません（使用済み、または取り消し済みです）");
+    await audit(q, { actorId, action: "creator.invite.revoke", targetType: "invitation", targetId: id, ipHash });
+  });
 }
 
 export async function createInvitation(actorId: string, email: string, ipHash?: string): Promise<string> {
@@ -161,65 +187,110 @@ export async function startOnboarding(user: SessionUser & { creatorId: string })
     );
     account = { provider_account_id: created.accountId, mode: provider.mode };
   }
-  await db.query(
-    "update public.verifications set status = case when status = 'verified' then status else 'pending' end, identity_status = case when identity_status = 'verified' then identity_status else 'pending' end where creator_id = $1",
-    [user.creatorId],
-  );
   const base = getEnv().appUrl;
   const link = await provider.createOnboardingLink(account.provider_account_id, `${base}/creator/verification?return=1`, `${base}/creator/verification?refresh=1`);
   return link.url;
 }
 
+/** Pulls the payout account's state from the provider and re-evaluates the creator's verification. */
 export async function syncConnectedAccount(providerAccountId: string): Promise<void> {
   const provider = await getPaymentProvider();
   const db = await getDb();
-  const row = await maybeOne<{ creator_id: string; user_id: string; dob: string | null; prev: string }>(
-    db,
-    `select ca.creator_id, c.user_id, p.date_of_birth as dob, coalesce(v.status, 'unverified') as prev
-     from public.connected_accounts ca
-     join public.creator_profiles c on c.id = ca.creator_id
-     join public.profiles p on p.id = c.user_id
-     left join public.verifications v on v.creator_id = ca.creator_id
-     where ca.provider_account_id = $1`,
-    [providerAccountId],
-  );
+  const row = await maybeOne<{ creator_id: string }>(db, "select creator_id from public.connected_accounts where provider_account_id = $1", [providerAccountId]);
   if (!row) return;
   const state = await provider.retrieveAccount(providerAccountId);
-  const identity: VerificationStatus =
-    state.chargesEnabled && state.payoutsEnabled && state.detailsSubmitted
-      ? "verified"
-      : state.disabledReason?.startsWith("rejected")
-        ? "rejected"
-        : state.requirementsDue.length > 0 && state.detailsSubmitted
-          ? "requires_action"
-          : state.detailsSubmitted
-            ? "pending"
-            : "unverified";
-  const adult = isAdult(row.dob);
-  const overall: VerificationStatus = identity === "verified" ? (adult ? "verified" : "requires_action") : identity;
-  await db.tx(async (q) => {
+  const settings = await getSettings();
+  const change = await db.tx(async (q) => {
     await q.query(
       `update public.connected_accounts set charges_enabled = $2, payouts_enabled = $3, details_submitted = $4,
               requirements_due = $5::jsonb, disabled_reason = $6
        where provider_account_id = $1`,
       [providerAccountId, state.chargesEnabled, state.payoutsEnabled, state.detailsSubmitted, JSON.stringify(state.requirementsDue), state.disabledReason],
     );
-    await q.query(
-      `update public.verifications set identity_status = $2, age_verified = $3, status = $4,
-              verified_at = case when $4 = 'verified' then coalesce(verified_at, now()) else null end
-       where creator_id = $1`,
-      [row.creator_id, identity, identity === "verified" && adult, overall],
-    );
+    return refreshCreatorVerification(q, row.creator_id, settings);
   });
-  if (row.prev !== overall && (overall === "verified" || overall === "rejected" || overall === "requires_action")) {
+  if (change.method !== "document" && change.before !== change.after && ["verified", "rejected", "requires_action"].includes(change.after)) {
     await notify({
-      userId: row.user_id,
+      userId: change.userId,
       type: "verification_result",
-      title: overall === "verified" ? "本人確認が完了しました" : overall === "rejected" ? "本人確認が承認されませんでした" : "本人確認に追加情報が必要です",
-      body: overall === "verified" ? "プロフィール審査の完了後、通話の受付を開始できます。" : "本人確認ページから手続きを再開してください。",
+      title: change.after === "verified" ? "本人確認が完了しました" : change.after === "rejected" ? "本人確認が承認されませんでした" : "本人確認に追加情報が必要です",
+      body: change.after === "verified" ? "プロフィール審査の完了後、通話の受付を開始できます。" : "本人確認ページから手続きを再開してください。",
       link: "/creator/verification",
     });
   }
+}
+
+interface AccountState {
+  charges_enabled: boolean | null;
+  payouts_enabled: boolean | null;
+  details_submitted: boolean | null;
+  requirements_due: string[] | null;
+  disabled_reason: string | null;
+}
+
+/** Identity result implied by the payment provider's own check of the payout account. */
+export function stripeIdentity(a: AccountState | null): VerificationStatus {
+  if (!a || a.details_submitted === null) return "unverified";
+  if (a.charges_enabled && a.payouts_enabled && a.details_submitted) return "verified";
+  if (a.disabled_reason?.startsWith("rejected")) return "rejected";
+  if (!a.details_submitted) return "unverified";
+  return Array.isArray(a.requirements_due) && a.requirements_due.length > 0 ? "requires_action" : "pending";
+}
+
+/**
+ * Recomputes a creator's verification from its sources (reviewed ID document, payout account, age).
+ * The only place that writes verifications.status, so the result never depends on event order.
+ * Settings are passed in: loading them here would need a second connection inside the transaction.
+ */
+export async function refreshCreatorVerification(
+  q: Queryable,
+  creatorId: string,
+  settings: Pick<PlatformSettings, "identityMethod">,
+): Promise<{ before: VerificationStatus; after: VerificationStatus; userId: string; method: string }> {
+  const row = await one<
+    AccountState & { user_id: string; dob: string | null; identity_verified_at: Date | null; doc_status: string | null; before: VerificationStatus | null }
+  >(
+    q,
+    `select c.user_id, p.date_of_birth as dob, p.identity_verified_at, v.status as before,
+            (select i.status from public.identity_verifications i where i.user_id = c.user_id and i.status <> 'withdrawn' order by i.created_at desc limit 1) as doc_status,
+            ca.charges_enabled, ca.payouts_enabled, ca.details_submitted, ca.requirements_due, ca.disabled_reason
+     from public.creator_profiles c
+     join public.profiles p on p.id = c.user_id
+     left join public.verifications v on v.creator_id = c.id
+     left join public.connected_accounts ca on ca.creator_id = c.id
+     where c.id = $1`,
+    [creatorId],
+  );
+  // A refused document can be submitted again, so it is "action required", not a final rejection.
+  const document: VerificationStatus = row.identity_verified_at
+    ? "verified"
+    : row.doc_status === "submitted"
+      ? "pending"
+      : row.doc_status === "rejected"
+        ? "requires_action"
+        : "unverified";
+  const identity = combineIdentity(settings.identityMethod, document, stripeIdentity(row));
+  const adult = isAdult(row.dob, jstDateString(new Date()));
+  const after: VerificationStatus = identity === "verified" ? (adult ? "verified" : "requires_action") : identity;
+  await q.query(
+    `update public.verifications set identity_status = $2, age_verified = $3, status = $4,
+            verified_at = case when $4 = 'verified' then coalesce(verified_at, now()) else null end
+     where creator_id = $1`,
+    [creatorId, identity, identity === "verified" && adult, after],
+  );
+  if (after !== "verified") {
+    await q.query("update public.creator_status set status = 'offline' where creator_id = $1 and status <> 'offline'", [creatorId]);
+  }
+  return { before: row.before ?? "unverified", after, userId: row.user_id, method: settings.identityMethod };
+}
+
+/** After the identity method was changed in the settings. */
+export async function refreshAllVerifications(): Promise<number> {
+  const db = await getDb();
+  const settings = await getSettings();
+  const rows = await db.query<{ id: string }>("select id from public.creator_profiles");
+  for (const r of rows) await db.tx((q) => refreshCreatorVerification(q, r.id, settings));
+  return rows.length;
 }
 
 /** DEMO only: completes the simulated onboarding (no real identity check takes place). */
@@ -244,14 +315,17 @@ export async function getVerificationState(creatorId: string) {
     account_id: string | null;
     charges_enabled: boolean | null;
     payouts_enabled: boolean | null;
+    details_submitted: boolean | null;
     requirements_due: string[] | null;
+    disabled_reason: string | null;
+    account_mode: string | null;
     creator_status: string;
     review_note: string | null;
   }>(
     db,
     `select v.status, v.identity_status, v.age_verified, v.profile_review_status, v.rejection_reason, v.verified_at, v.provider,
-            ca.provider_account_id as account_id, ca.charges_enabled, ca.payouts_enabled, ca.requirements_due,
-            c.status as creator_status, c.review_note
+            ca.provider_account_id as account_id, ca.charges_enabled, ca.payouts_enabled, ca.details_submitted, ca.requirements_due,
+            ca.disabled_reason, ca.mode as account_mode, c.status as creator_status, c.review_note
      from public.creator_profiles c
      left join public.verifications v on v.creator_id = c.id
      left join public.connected_accounts ca on ca.creator_id = c.id

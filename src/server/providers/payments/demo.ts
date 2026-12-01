@@ -133,4 +133,13 @@ export const demoPaymentProvider: PaymentProvider = {
     const arrival = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     return { payoutId: `demo_po_${randomUUID().replace(/-/g, "").slice(0, 14)}`, status: "processing", arrivalDate: arrival };
   },
+  async retrievePayout() {
+    return { status: "processing", arrivalDate: null, failureMessage: null };
+  },
+  async availableBalance() {
+    return Number.MAX_SAFE_INTEGER;
+  },
+  async createTransfer() {
+    return { transferId: `demo_tr_${randomUUID().replace(/-/g, "").slice(0, 14)}` };
+  },
 };

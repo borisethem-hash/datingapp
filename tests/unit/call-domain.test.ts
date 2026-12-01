@@ -80,6 +80,44 @@ describe("課金区間の算出", () => {
     expect(connectedSeconds(intervals, at(1000))).toBe(120);
   });
 
+  it("同じ秒のうちに入室と退室が記録されても、退室した人を通話中とみなさない", () => {
+    // LiveKit の Webhook は秒単位のため、入室と退室が同じ時刻になることがある
+    const events = [
+      ev("joined", "creator", 0),
+      ev("audio_on", "creator", 0),
+      ev("joined", "customer", 10),
+      ev("audio_on", "customer", 10),
+      ev("audio_off", "customer", 10),
+      ev("left", "customer", 10),
+      ev("end", null, 300),
+    ];
+    for (const order of [events, [...events].reverse()]) {
+      expect(connectedSeconds(computeIntervals(order), at(1000))).toBe(0);
+      expect(presentRoles(order.filter((e) => e.type !== "end"))).toEqual({ customer: false, creator: true });
+    }
+  });
+
+  it("同じ秒のうちに別の接続へ切り替わっても通話は途切れない", () => {
+    const events = [
+      ev("audio_on", "creator", 0),
+      ev("audio_on", "customer", 0, "c-old"),
+      ev("left", "customer", 30, "c-old"),
+      ev("audio_on", "customer", 30, "c-new"),
+      ev("end", null, 60),
+    ];
+    const intervals = computeIntervals(events);
+    expect(intervals).toHaveLength(1);
+    expect(connectedSeconds(intervals, at(1000))).toBe(60);
+  });
+
+  it("同じ秒のマイクの切り替えは受信順に従う", () => {
+    const common = [ev("audio_on", "creator", 0), ev("audio_on", "customer", 0)];
+    const off = { ...ev("audio_off", "customer", 20), seq: 1 };
+    const on = { ...ev("audio_on", "customer", 20), seq: 2 };
+    expect(connectedSeconds(computeIntervals([...common, on, off]), at(50))).toBe(50);
+    expect(connectedSeconds(computeIntervals([...common, { ...off, seq: 3 }, on]), at(50))).toBe(20);
+  });
+
   it("片方しか入室していない間は0秒", () => {
     const events = [ev("audio_on", "customer", 0), ev("end", null, 300)];
     expect(connectedSeconds(computeIntervals(events), at(1000))).toBe(0);

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  BadgeCheck,
   Bell,
   CalendarClock,
   ChevronRight,
@@ -24,21 +25,25 @@ import { listReservations } from "@/server/services/reservations";
 import { unreadCount } from "@/server/services/notifications";
 import { listFavoriteCreators } from "@/server/services/creators";
 import { getOwnProfile } from "@/server/services/users";
+import { getIdentityState, type IdentityState } from "@/server/services/identity";
 
 export const metadata: Metadata = { title: "マイページ", robots: { index: false } };
+
+const IDENTITY_LABEL: Record<IdentityState, string> = { none: "未提出", submitted: "確認中", approved: "確認済み", rejected: "再提出が必要" };
 
 const dateFmt = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
 
 export default async function MyPage({ searchParams }: { searchParams: Promise<{ welcome?: string; error?: string }> }) {
   const user = await requirePageUser("/mypage");
   const sp = await searchParams;
-  const [profile, active, upcoming, calls, unread, favorites] = await Promise.all([
+  const [profile, active, upcoming, calls, unread, favorites, identity] = await Promise.all([
     getOwnProfile(user.id),
     getActiveCallForUser(user.id),
     listReservations(user.id, "customer", "upcoming"),
     listCallHistory(user.id, "customer", 1, 1),
     unreadCount(user.id),
     listFavoriteCreators(user.id),
+    getIdentityState(user.id),
   ]);
   const next = upcoming[0];
   const callTotal = calls[0]?.total ?? 0;
@@ -51,6 +56,7 @@ export default async function MyPage({ searchParams }: { searchParams: Promise<{
     { href: "/mypage/notifications", icon: Bell, label: "お知らせ", sub: unread ? `未読 ${unread}件` : "未読なし", badge: unread },
     { href: "/mypage/payments", icon: CreditCard, label: "お支払い・領収書", sub: "決済履歴" },
     { href: "/mypage/settings", icon: Settings, label: "プロフィール・設定", sub: "アイコン・パスワード" },
+    { href: "/mypage/verification", icon: BadgeCheck, label: "本人確認", sub: IDENTITY_LABEL[identity.state] },
   ];
 
   return (

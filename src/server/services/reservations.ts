@@ -9,6 +9,9 @@ import { isBlockedEitherWay } from "./blocks";
 import { notify } from "./notifications";
 import { getSettings } from "./settings";
 import { recordAnalytics } from "./analytics";
+import { audit } from "./audit";
+import { assertCustomerIdentity } from "./identity";
+import { missingCallService, payoutAccountReady } from "./readiness";
 
 export const RESERVATION_STATUS_LABELS: Record<string, string> = {
   pending: "承認待ち",
@@ -96,6 +99,10 @@ export async function createReservation(customer: SessionUser, input: CreateRese
   }
   if (creator.user_id === customer.id) throw Errors.invalid("自分自身は予約できません");
   if (await isBlockedEitherWay(db, customer.id, creator.user_id)) throw Errors.forbidden("この出品者は予約できません");
+  await assertCustomerIdentity(customer.id);
+  const missing = missingCallService();
+  if (missing) throw Errors.notConfigured(missing);
+  if (!(await payoutAccountReady(db, creator.id))) throw Errors.forbidden("この出品者は現在予約を受け付けていません");
   const now = Date.now();
   if (start.getTime() < now + settings.reservationMinLeadMinutes * 60000) throw Errors.invalid("この時間帯は予約受付を締め切りました");
   if (start.getTime() > now + settings.reservationMaxAdvanceDays * 86400000) throw Errors.invalid("予約可能な期間を超えています");
@@ -207,8 +214,29 @@ export async function cancelReservation(user: SessionUser, id: string, reason: s
   return { late: out.late };
 }
 
+/** Operator cancellation (no late-cancel penalty for either side). */
+export async function cancelReservationByAdmin(actorId: string, id: string, reason: string, ipHash?: string): Promise<void> {
+  if (!reason.trim()) throw Errors.invalid("理由を入力してください");
+  const db = await getDb();
+  const r = await db.tx(async (q) => {
+    const rows = await q.query<{ customer_id: string; creator_user_id: string; start_at: Date }>(
+      `update public.reservations set status = 'cancelled_by_admin', cancel_reason = $2, cancelled_by = $3, cancelled_at = now()
+       where id = $1 and status in ('pending', 'confirmed') returning customer_id, creator_user_id, start_at`,
+      [id, reason.trim().slice(0, 300), actorId],
+    );
+    if (!rows[0]) throw Errors.conflict("この予約はキャンセルできません");
+    await audit(q, { actorId, action: "reservation.cancel", targetType: "reservation", targetId: id, details: { reason }, ipHash });
+    return rows[0];
+  });
+  for (const [userId, link] of [[r.customer_id, "/mypage/reservations"], [r.creator_user_id, "/creator/reservations"]] as const) {
+    await notify({ userId, type: "reservation_cancelled", title: "予約が運営によりキャンセルされました", body: `${formatJst(r.start_at)}〜\n理由: ${reason.trim()}`, link });
+  }
+}
+
 export interface ReservationRow {
   id: string;
+  customer_id: string;
+  customer_avatar: string | null;
   status: string;
   start_at: Date;
   end_at: Date;
@@ -230,7 +258,8 @@ export async function listReservations(userId: string, as: "customer" | "creator
   const cond = scope === "upcoming" ? "r.end_at >= now() and r.status in ('pending','confirmed','in_progress')" : "not (r.end_at >= now() and r.status in ('pending','confirmed','in_progress'))";
   return db.query<ReservationRow>(
     `select r.id, r.status, r.start_at, r.end_at, r.duration_minutes, r.price_per_minute, r.message, r.cancel_reason, r.is_late_cancel,
-            r.creator_id, c.slug as creator_slug, c.display_name as creator_name, pc.nickname as customer_nickname, r.is_demo
+            r.creator_id, c.slug as creator_slug, c.display_name as creator_name, r.customer_id, pc.nickname as customer_nickname,
+            pc.avatar_url as customer_avatar, r.is_demo
      from public.reservations r
      join public.creator_profiles c on c.id = r.creator_id
      join public.public_profile_cards pc on pc.id = r.customer_id
@@ -274,23 +303,25 @@ export async function resolveReservations(): Promise<{ expired: number; noShows:
   let noShows = 0;
   for (const r of due) {
     await db.tx(async (q) => {
-      const attempt = await maybeOne<{ status: string }>(
+      const a = await one<{ talked: boolean; live: boolean; unanswered: boolean; accepted: boolean }>(
         q,
-        "select status from public.call_sessions where reservation_id = $1 order by created_at desc limit 1",
+        `select coalesce(bool_or(status = 'completed' and final_amount > 0), false) as talked,
+                coalesce(bool_or(status in ('requested','ringing','accepted','connecting','active','reconnecting','ending')), false) as live,
+                coalesce(bool_or(status in ('missed', 'rejected')), false) as unanswered,
+                coalesce(bool_or(accepted_at is not null), false) as accepted
+         from public.call_sessions where reservation_id = $1`,
         [r.id],
       );
+      if (a.live) return; // still talking: decided on a later run
       let status: string;
-      if (!attempt) {
-        status = "no_show_customer";
-        await q.query("update public.profiles set no_show_count = no_show_count + 1 where id = $1", [r.customer_id]);
-        noShows++;
-      } else if (["missed", "rejected"].includes(attempt.status)) {
-        status = "no_show_creator";
-        noShows++;
-      } else {
-        status = "completed";
-      }
-      await q.query("update public.reservations set status = $2 where id = $1 and status in ('confirmed','in_progress')", [r.id, status]);
+      if (a.talked) status = "completed";
+      else if (a.unanswered) status = "no_show_creator";
+      else if (a.accepted) status = "expired"; // both tried, but the connection never worked: nobody's fault
+      else status = "no_show_customer"; // never came, or never paid
+      const changed = await q.query("update public.reservations set status = $2 where id = $1 and status in ('confirmed','in_progress') returning id", [r.id, status]);
+      if (changed.length === 0) return;
+      if (status === "no_show_customer") await q.query("update public.profiles set no_show_count = no_show_count + 1 where id = $1", [r.customer_id]);
+      if (status.startsWith("no_show")) noShows++;
     });
   }
   return { expired: expired.length, noShows };

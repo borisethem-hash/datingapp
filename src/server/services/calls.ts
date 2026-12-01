@@ -5,7 +5,7 @@ import { Errors, PG_UNIQUE_VIOLATION, isAppError, pgErrorCode } from "@/server/e
 import { assertTransition, CALL_STATUS_LABELS, MEDIA_STATUSES, type CallStatus } from "@/domain/call-state";
 import { computeCallCharge, authorizationAmount, hardLimitSeconds } from "@/domain/pricing";
 import { splitRevenue, type FeePolicy } from "@/domain/fees";
-import { computeIntervals, connectedSeconds, isConnectedNow, presentRoles, type PartyRole, type PresenceEvent } from "@/domain/intervals";
+import { comparePresenceEvents, computeIntervals, connectedSeconds, isConnectedNow, presentRoles, type PartyRole, type PresenceEvent } from "@/domain/intervals";
 import type { PlatformSettings } from "@/domain/settings";
 import type { SessionUser } from "@/server/auth/session";
 import { getSettings } from "./settings";
@@ -16,6 +16,7 @@ import { getPaymentProvider } from "@/server/providers/payments";
 import { getVoiceProvider, identityFor, parseIdentity, roomNameFor } from "@/server/providers/voice";
 import { recordAnalytics } from "./analytics";
 import { presenceSql } from "./presence";
+import { assertCustomerIdentity } from "./identity";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -134,7 +135,12 @@ export interface RequestCallResult {
   amount: number;
   clientSecret: string | null;
   provider: "stripe" | "demo";
+  /** Why the saved card was not accepted (the same intent can be paid with another card). */
+  message?: string;
 }
+
+/** Unpaid requests reserve the creator for a few minutes; more than this per hour is treated as abuse. */
+const MAX_UNPAID_REQUESTS_PER_HOUR = 8;
 
 /** Upper bound for max minutes: platform max, and never into the creator's next confirmed booking. */
 export async function maxMinutesAllowed(q: Queryable, creatorId: string, settings: PlatformSettings, reservationId: string | null): Promise<number> {
@@ -173,7 +179,7 @@ export async function requestCall(customer: SessionUser, input: RequestCallInput
   }>(
     db,
     `select c.id, c.user_id, c.display_name, c.price_per_minute, c.status, c.is_demo, v.status as verification_status,
-            p.status as account_status, ${presenceSql()} as presence,
+            p.status as account_status, ${presenceSql("c", "cs", "$2")} as presence,
             ca.provider_account_id as account_id, ca.charges_enabled, ca.mode as account_mode
      from public.creator_profiles c
      join public.profiles p on p.id = c.user_id
@@ -181,7 +187,7 @@ export async function requestCall(customer: SessionUser, input: RequestCallInput
      left join public.creator_status cs on cs.creator_id = c.id
      left join public.connected_accounts ca on ca.creator_id = c.id
      where c.id = $1`,
-    [input.creatorId],
+    [input.creatorId, customer.id],
   );
   if (!creator || (creator.is_demo && !getEnv().demoMode)) throw Errors.notFound("出品者が見つかりません");
   if (creator.status !== "approved" || creator.verification_status !== "verified" || creator.account_status !== "active") {
@@ -190,6 +196,16 @@ export async function requestCall(customer: SessionUser, input: RequestCallInput
   if (creator.user_id === customer.id) throw Errors.invalid("自分自身には通話を申し込めません");
   if (await isBlockedEitherWay(db, customer.id, creator.user_id)) {
     throw Errors.forbidden("この出品者には通話を申し込めません");
+  }
+  await assertCustomerIdentity(customer.id);
+  const unpaid = await one<{ n: number }>(
+    db,
+    `select count(*)::int as n from public.call_sessions
+     where customer_id = $1 and end_reason = 'payment_failed' and created_at > now() - interval '1 hour'`,
+    [customer.id],
+  );
+  if (unpaid.n >= MAX_UNPAID_REQUESTS_PER_HOUR) {
+    throw Errors.conflict("支払いの完了しない申し込みが続いたため、一時的に申し込みを制限しています。しばらくしてからお試しください", "too_many_unpaid");
   }
   if (payments.kind === "stripe" && (!creator.account_id || !creator.charges_enabled || creator.account_mode !== payments.mode)) {
     throw Errors.forbidden("出品者の報酬受取設定が完了していないため、現在購入できません");
@@ -240,6 +256,12 @@ export async function requestCall(customer: SessionUser, input: RequestCallInput
       await q.query("insert into public.creator_status (creator_id) values ($1) on conflict do nothing", [creator.id]);
       await q.query("select creator_id from public.creator_status where creator_id = $1 for update", [creator.id]);
       released.push(...(await expireStaleInTx(q, { creatorId: creator.id, customerId: customer.id })));
+      // A request this customer abandoned on the payment screen must not block the next one.
+      const abandoned = await q.query<SessionRow>("select * from public.call_sessions where customer_id = $1 and status = 'requested' for update", [customer.id]);
+      for (const a of abandoned) {
+        await setStatus(q, a, "cancelled", { end_reason: "payment_failed", ended_at: iso(new Date()) });
+        released.push(a.id);
+      }
       const live = await maybeOne<{ id: string; customer_id: string }>(
         q,
         `select id, customer_id from public.call_sessions where (creator_id = $1 or customer_id = $2) and status in ${LIVE_SQL} limit 1`,
@@ -340,7 +362,15 @@ export async function requestCall(customer: SessionUser, input: RequestCallInput
     if (intent.status === "requires_capture") {
       status = (await confirmAuthorization(sessionId, "server")).status;
     }
-    return { sessionId, status, amount, clientSecret: intent.clientSecret, provider: payments.kind };
+    const declined = status === "requested" && Boolean(input.savedCardId) && intent.lastErrorCode !== null;
+    return {
+      sessionId,
+      status,
+      amount,
+      clientSecret: intent.clientSecret,
+      provider: payments.kind,
+      message: declined ? "保存済みのカードが承認されませんでした。別のカードをご利用ください" : undefined,
+    };
   } catch (e) {
     await db.tx(async (q) => {
       const s = await lockSession(q, sessionId);
@@ -606,8 +636,8 @@ export async function recordVoiceEvent(ev: VoiceEventInput): Promise<{ duplicate
 }
 
 async function loadPresenceEvents(q: Queryable, sessionId: string): Promise<PresenceEvent[]> {
-  const rows = await q.query<{ event_type: string; participant_role: PartyRole | null; participant_identity: string | null; occurred_at: Date }>(
-    `select event_type, participant_role, participant_identity, occurred_at from public.call_events
+  const rows = await q.query<{ event_type: string; participant_role: PartyRole | null; participant_identity: string | null; occurred_at: Date; seq: number }>(
+    `select event_type, participant_role, participant_identity, occurred_at, (extract(epoch from created_at) * 1000000)::float8 as seq from public.call_events
      where session_id = $1 and event_type in ('participant_joined','participant_left','track_published','track_unpublished','call_ended')`,
     [sessionId],
   );
@@ -623,6 +653,7 @@ async function loadPresenceEvents(q: Queryable, sessionId: string): Promise<Pres
     role: r.participant_role,
     connectionId: r.participant_identity,
     at: r.occurred_at,
+    seq: Number(r.seq),
   }));
 }
 
@@ -909,7 +940,7 @@ async function reconcilePresence(s: SessionRow): Promise<void> {
   const db = await getDb();
   const events = await loadPresenceEvents(db, s.id);
   const present = new Map<string, PartyRole>();
-  for (const e of [...events].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+  for (const e of [...events].sort(comparePresenceEvents)) {
     if (!e.role || !e.connectionId) continue;
     if (e.type === "joined" || e.type === "audio_on") present.set(e.connectionId, e.role);
     if (e.type === "left") present.delete(e.connectionId);
@@ -935,7 +966,15 @@ async function reconcilePresence(s: SessionRow): Promise<void> {
   }
   if (!s.room_name) return;
   const voice = await getVoiceProvider();
-  const participants = await voice.listParticipants(s.room_name);
+  let participants: Awaited<ReturnType<typeof voice.listParticipants>>;
+  try {
+    participants = await voice.listParticipants(s.room_name);
+  } catch (e) {
+    // An unanswered poll says nothing about who is in the room: never end a paid call because of it.
+    console.warn("[calls] participant poll failed; skipping reconcile", s.id, e instanceof Error ? e.message : e);
+    return;
+  }
+  const at = new Date();
   const live = new Set(participants.map((p) => p.connectionId));
   for (const [connectionId, role] of present) {
     if (!live.has(connectionId)) {
@@ -944,24 +983,32 @@ async function reconcilePresence(s: SessionRow): Promise<void> {
         type: "left",
         identity: identityFor(role, role === "customer" ? s.customer_id : s.creator_user_id),
         connectionId,
-        occurredAt: new Date(),
+        occurredAt: at,
         source: "poll",
-        externalId: `poll:left:${connectionId}`,
+        externalId: `poll:left:${connectionId}:${at.getTime()}`,
       });
     }
   }
+  // Last recorded event per connection, to repair lost participant / track webhooks.
+  const lastType = new Map<string, string>();
+  for (const e of [...events].sort(comparePresenceEvents)) {
+    if (e.connectionId) lastType.set(e.connectionId, e.type);
+  }
   for (const p of participants) {
-    if (!present.has(p.connectionId) && p.hasAudio) {
-      await recordVoiceEvent({
-        sessionId: s.id,
-        type: "audio_on",
-        identity: p.identity,
-        connectionId: p.connectionId,
-        occurredAt: p.joinedAt ?? new Date(),
-        source: "poll",
-        externalId: `poll:audio_on:${p.connectionId}`,
-      });
-    }
+    const last = lastType.get(p.connectionId);
+    if (!p.hasAudio || last === "audio_on") continue;
+    // Never seen before: back-date to LiveKit's join time. Seen (joined / left / audio_off): from now.
+    // Whole seconds like the webhooks, so a "left" webhook of this same second still ends the connection.
+    const occurredAt = last === undefined ? (p.joinedAt ?? at) : new Date(Math.floor(at.getTime() / 1000) * 1000);
+    await recordVoiceEvent({
+      sessionId: s.id,
+      type: "audio_on",
+      identity: p.identity,
+      connectionId: p.connectionId,
+      occurredAt,
+      source: "poll",
+      externalId: `poll:audio_on:${p.connectionId}:${occurredAt.getTime()}`,
+    });
   }
 }
 
@@ -989,6 +1036,7 @@ export interface CallView {
   role: PartyRole;
   creator: { id: string; slug: string; displayName: string; imageUrl: string | null };
   peer: { nickname: string; avatarUrl: string | null };
+  customerId: string;
   pricePerMinute: number;
   maxMinutes: number;
   authorizedAmount: number;
@@ -1061,6 +1109,7 @@ export async function getCallView(user: SessionUser, sessionId: string, opts: { 
       role === "creator"
         ? { nickname: s.customer_nickname, avatarUrl: s.customer_avatar }
         : { nickname: s.display_name, avatarUrl: s.creator_image },
+    customerId: s.customer_id,
     pricePerMinute: s.price_per_minute,
     maxMinutes: s.max_minutes,
     authorizedAmount: s.authorized_amount,
@@ -1096,8 +1145,13 @@ export async function getIncomingCalls(creatorId: string) {
     nickname: string;
     avatar_url: string | null;
     reservation_id: string | null;
+    customer_id: string;
+    previous_calls: number;
+    verified: boolean;
   }>(
-    `select s.id, s.status, s.max_minutes, s.price_per_minute, s.ring_expires_at, s.reservation_id, pc.nickname, pc.avatar_url
+    `select s.id, s.status, s.max_minutes, s.price_per_minute, s.ring_expires_at, s.reservation_id, s.customer_id, pc.nickname, pc.avatar_url,
+            (select count(*)::int from public.call_sessions x where x.customer_id = s.customer_id and x.creator_id = s.creator_id and x.status = 'completed' and x.final_amount > 0) as previous_calls,
+            exists (select 1 from public.profiles p where p.id = s.customer_id and p.identity_verified_at is not null) as verified
      from public.call_sessions s join public.public_profile_cards pc on pc.id = s.customer_id
      where s.creator_id = $1 and s.status in ('ringing','accepted','connecting','active','reconnecting')
      order by s.created_at desc limit 3`,
@@ -1118,6 +1172,9 @@ export async function getIncomingCalls(creatorId: string) {
       nickname: r.nickname,
       avatarUrl: r.avatar_url,
       isReservation: r.reservation_id !== null,
+      customerId: r.customer_id,
+      previousCalls: r.previous_calls,
+      verified: r.verified,
     }));
 }
 
@@ -1148,6 +1205,8 @@ export interface CallHistoryRow {
   creator_slug: string;
   creator_name: string;
   customer_nickname: string;
+  customer_avatar: string | null;
+  customer_id: string;
   has_review: boolean;
   is_demo: boolean;
   total: number;
@@ -1159,7 +1218,7 @@ export async function listCallHistory(userId: string, as: "customer" | "creator"
   return db.query<CallHistoryRow>(
     `select s.id, s.status, s.created_at, s.started_at, s.ended_at, s.billable_seconds, s.billed_minutes, s.price_per_minute,
             s.final_amount, s.creator_earning, s.platform_fee, p.status as payment_status, c.slug as creator_slug,
-            c.display_name as creator_name, pc.nickname as customer_nickname, s.is_demo,
+            c.display_name as creator_name, pc.nickname as customer_nickname, pc.avatar_url as customer_avatar, s.customer_id, s.is_demo,
             exists (select 1 from public.reviews r where r.call_session_id = s.id) as has_review,
             count(*) over ()::int as total
      from public.call_sessions s

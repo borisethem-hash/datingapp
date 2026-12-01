@@ -54,6 +54,12 @@ export interface ConnectedAccountState {
   disabledReason: string | null;
 }
 
+export interface PayoutState {
+  status: "processing" | "paid" | "failed";
+  arrivalDate: string | null;
+  failureMessage: string | null;
+}
+
 export interface PaymentProvider {
   readonly kind: "stripe" | "demo";
   readonly mode: "demo" | "test" | "live";
@@ -72,4 +78,9 @@ export interface PaymentProvider {
   createDashboardLink(accountId: string): Promise<{ url: string }>;
   retrieveAccount(accountId: string): Promise<ConnectedAccountState>;
   createPayout(input: { accountId: string; amount: number; idempotencyKey: string; metadata: Record<string, string> }): Promise<{ payoutId: string; status: "processing" | "paid" | "failed"; arrivalDate: string | null }>;
+  retrievePayout(accountId: string, payoutId: string): Promise<PayoutState>;
+  /** Funds the connected account could pay out right now (integer yen). */
+  availableBalance(accountId: string): Promise<number>;
+  /** Sends platform funds to a connected account (e.g. a dispute that was won after its share had been pulled back). */
+  createTransfer(input: { accountId: string; amount: number; idempotencyKey: string; metadata: Record<string, string> }): Promise<{ transferId: string }>;
 }

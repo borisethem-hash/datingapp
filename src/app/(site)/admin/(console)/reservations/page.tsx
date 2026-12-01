@@ -7,6 +7,7 @@ import { requirePageStaff } from "@/server/auth/session";
 import { listReservationsAdmin } from "@/server/services/admin";
 import { RESERVATION_STATUS_LABELS } from "@/server/services/reservations";
 import { dateTimeJa, perMinute, yen } from "@/lib/format";
+import { CancelReservationButton } from "./cancel-reservation";
 
 export const metadata: Metadata = { title: "予約一覧" };
 
@@ -56,11 +57,12 @@ export default async function AdminReservationsPage({ searchParams }: { searchPa
               <TableHead className="text-right">時間</TableHead>
               <TableHead className="text-right">料金</TableHead>
               <TableHead className="text-right">上限金額</TableHead>
-              <TableHead className="pr-5">状態</TableHead>
+              <TableHead>状態</TableHead>
+              <TableHead className="pr-5">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.length === 0 && <EmptyRow colSpan={7} />}
+            {rows.length === 0 && <EmptyRow colSpan={8} />}
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="pl-5">{dateTimeJa(r.start_at)}</TableCell>
@@ -69,8 +71,15 @@ export default async function AdminReservationsPage({ searchParams }: { searchPa
                 <TableCell className="text-right tabular">{r.duration_minutes}分</TableCell>
                 <TableCell className="text-right tabular">{perMinute(r.price_per_minute)}</TableCell>
                 <TableCell className="text-right tabular">{yen(r.price_per_minute * r.duration_minutes)}</TableCell>
-                <TableCell className="pr-5">
+                <TableCell>
                   <StatusPill tone={reservationTone(r.status)}>{RESERVATION_STATUS_LABELS[r.status] ?? r.status}</StatusPill>
+                </TableCell>
+                <TableCell className="pr-5">
+                  {r.status === "pending" || r.status === "confirmed" ? (
+                    <CancelReservationButton id={r.id} label={`${dateTimeJa(r.start_at)}・${r.customer_nickname} さん → ${r.creator_name} さん`} />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">-</span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

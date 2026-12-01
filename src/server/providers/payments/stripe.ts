@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { getEnv, stripeMode } from "@/server/env";
-import type { IntentSnapshot, IntentStatus, PaymentProvider } from "./types";
+import type { IntentSnapshot, IntentStatus, PaymentProvider, PayoutState } from "./types";
 
 /**
  * Stripe adapter.
@@ -46,17 +46,41 @@ function toSnapshot(pi: Stripe.PaymentIntent): IntentSnapshot {
   };
 }
 
+/** Customers already seen in this process (avoids one lookup per checkout). */
+const knownCustomers = new Set<string>();
+
+function payoutState(po: Stripe.Payout): PayoutState {
+  return {
+    status: po.status === "paid" ? "paid" : po.status === "failed" || po.status === "canceled" ? "failed" : "processing",
+    arrivalDate: po.arrival_date ? new Date(po.arrival_date * 1000).toISOString().slice(0, 10) : null,
+    failureMessage: po.failure_message ?? null,
+  };
+}
+
 export const stripePaymentProvider: PaymentProvider = {
   kind: "stripe",
   get mode() {
     return stripeMode();
   },
   async ensureCustomer({ userId, email, existing }) {
-    if (existing) return existing;
+    if (existing && knownCustomers.has(existing)) return existing;
+    if (existing) {
+      // The stored id may belong to another Stripe mode / account (test keys replaced by live keys).
+      try {
+        const found = await stripeClient().customers.retrieve(existing);
+        if (!found.deleted) {
+          knownCustomers.add(existing);
+          return existing;
+        }
+      } catch (e) {
+        if (!(e instanceof Stripe.errors.StripeInvalidRequestError) || e.code !== "resource_missing") throw e;
+      }
+    }
     const customer = await stripeClient().customers.create(
       { email: email ?? undefined, metadata: { userId } },
-      { idempotencyKey: `customer:${userId}` },
+      { idempotencyKey: `customer:${userId}:${existing ?? "new"}` },
     );
+    knownCustomers.add(customer.id);
     return customer.id;
   },
   async createAuthorization(input) {
@@ -77,8 +101,14 @@ export const stripePaymentProvider: PaymentProvider = {
       params.confirm = true;
       params.return_url = input.returnUrl;
     }
-    const pi = await stripeClient().paymentIntents.create(params, { idempotencyKey: input.idempotencyKey });
-    return toSnapshot(pi);
+    try {
+      const pi = await stripeClient().paymentIntents.create(params, { idempotencyKey: input.idempotencyKey });
+      return toSnapshot(pi);
+    } catch (e) {
+      // A declined saved card is not an outage: the intent exists and can be paid with another card.
+      if (e instanceof Stripe.errors.StripeCardError && e.payment_intent) return toSnapshot(e.payment_intent as Stripe.PaymentIntent);
+      throw e;
+    }
   },
   async retrieveIntent(intentId) {
     const pi = await stripeClient().paymentIntents.retrieve(intentId, { expand: ["latest_charge"] });
@@ -180,9 +210,19 @@ export const stripePaymentProvider: PaymentProvider = {
       { amount, currency: "jpy", metadata },
       { stripeAccount: accountId, idempotencyKey },
     );
-    const status = payout.status === "paid" ? "paid" : payout.status === "failed" || payout.status === "canceled" ? "failed" : "processing";
-    const arrival = payout.arrival_date ? new Date(payout.arrival_date * 1000).toISOString().slice(0, 10) : null;
-    return { payoutId: payout.id, status, arrivalDate: arrival };
+    const { status, arrivalDate } = payoutState(payout);
+    return { payoutId: payout.id, status, arrivalDate };
+  },
+  async retrievePayout(accountId, payoutId) {
+    return payoutState(await stripeClient().payouts.retrieve(payoutId, {}, { stripeAccount: accountId }));
+  },
+  async availableBalance(accountId) {
+    const balance = await stripeClient().balance.retrieve({}, { stripeAccount: accountId });
+    return balance.available.filter((b) => b.currency === "jpy").reduce((sum, b) => sum + b.amount, 0);
+  },
+  async createTransfer({ accountId, amount, idempotencyKey, metadata }) {
+    const t = await stripeClient().transfers.create({ amount, currency: "jpy", destination: accountId, metadata }, { idempotencyKey });
+    return { transferId: t.id };
   },
 };
 

@@ -1,13 +1,13 @@
 import "server-only";
 import type Stripe from "stripe";
 import { getDb, jsonParam, maybeOne, one, type Queryable } from "@/server/db";
-import { Errors, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/server/errors";
+import { Errors } from "@/server/errors";
 import { holdUntil } from "@/domain/payout";
 import { splitRefund } from "@/domain/fees";
 import { jstDateString } from "@/domain/time";
-import { getPaymentProvider, type IntentSnapshot } from "@/server/providers/payments";
-import { bucketForStatus, move } from "./ledger";
-import { notify } from "./notifications";
+import { getPaymentProvider, isDefinitiveProviderError, type IntentSnapshot } from "@/server/providers/payments";
+import { move, reversalBucket } from "./ledger";
+import { notify, notifyStaff } from "./notifications";
 import { audit } from "./audit";
 import { recordAnalytics } from "./analytics";
 import { assertTransition, type CallStatus } from "@/domain/call-state";
@@ -97,6 +97,14 @@ export async function settleSessionPayment(sessionId: string): Promise<void> {
       await completeSession(q, sessionId);
     });
     console.error("[payments] capture failed; will retry in reconcile job", sessionId);
+    if (p.status !== "capture_failed") {
+      await notifyStaff({
+        title: "決済の確定に失敗しました",
+        body: `自動で再試行します。通話ID: ${sessionId}\n${message}`,
+        link: "/admin/payments?status=capture_failed",
+        adminOnly: true,
+      });
+    }
   }
 }
 
@@ -183,6 +191,69 @@ export async function confirmCapture(sessionId: string, intent: IntentSnapshot):
 }
 
 // ---------------------------------------------------------------------------
+// Transfer reversals (pulling the creator's share back from their connected account)
+// ---------------------------------------------------------------------------
+/** Queues the creator share of a refund / dispute. Executed right after the transaction, retried by the job. */
+async function queueReversal(q: Queryable, paymentId: string, amount: number): Promise<void> {
+  await q.query(
+    `update public.transfers set pending_reversal = pending_reversal + $2
+     where payment_id = $1 and kind = 'charge' and provider_transfer_id is not null`,
+    [paymentId, amount],
+  );
+}
+
+/**
+ * Executes queued reversals. A reversal may be refused while the connected account has no balance
+ * (already paid out): it stays queued and is retried, while the ledger already treats the amount as a
+ * debt of the creator. A refund to the customer therefore never depends on it.
+ */
+export async function executePendingReversals(paymentId?: string): Promise<number> {
+  const db = await getDb();
+  const provider = await getPaymentProvider();
+  const rows = await db.query<{ id: string }>(
+    `select id from public.transfers where pending_reversal > 0 and mode = $1 and ($2::uuid is null or payment_id = $2::uuid)
+     order by updated_at limit 50`,
+    [provider.mode, paymentId ?? null],
+  );
+  let done = 0;
+  for (const row of rows) {
+    try {
+      const executed = await db.tx(async (q) => {
+        const t = await maybeOne<{ id: string; provider_transfer_id: string; amount: number; pending_reversal: number; reversed_amount: number }>(
+          q,
+          "select id, provider_transfer_id, amount, pending_reversal, reversed_amount from public.transfers where id = $1 and pending_reversal > 0 for update",
+          [row.id],
+        );
+        if (!t) return false;
+        await provider.reverseTransfer({
+          transferId: t.provider_transfer_id,
+          amount: t.pending_reversal,
+          idempotencyKey: `reversal:${t.id}:${t.reversed_amount}:${t.pending_reversal}`,
+        });
+        await q.query(
+          `update public.transfers set reversed_amount = reversed_amount + $2, pending_reversal = 0,
+                  status = case when reversed_amount + $2 >= amount then 'reversed' else 'partially_reversed' end
+           where id = $1`,
+          [t.id, t.pending_reversal],
+        );
+        return true;
+      });
+      if (executed) done++;
+    } catch (e) {
+      // Touch the row so that one stuck reversal cannot starve the others.
+      await db.query("update public.transfers set updated_at = now() where id = $1", [row.id]);
+      console.warn("[payments] transfer reversal postponed", row.id, e instanceof Error ? e.message : "unknown");
+    }
+  }
+  return done;
+}
+
+/** Cron step. */
+export async function retryPendingReversals(): Promise<number> {
+  return executePendingReversals();
+}
+
+// ---------------------------------------------------------------------------
 // Refunds (admin)
 // ---------------------------------------------------------------------------
 export async function refundPayment(actorId: string, paymentId: string, amount: number, reason: string, ipHash?: string): Promise<{ refundId: string }> {
@@ -190,109 +261,123 @@ export async function refundPayment(actorId: string, paymentId: string, amount: 
   if (!reason.trim()) throw Errors.invalid("返金理由を入力してください");
   const db = await getDb();
   const provider = await getPaymentProvider();
-  const p = await maybeOne<PaymentRow>(db, "select * from public.payments where id = $1", [paymentId]);
-  if (!p) throw Errors.notFound("決済が見つかりません");
-  if (p.mode !== provider.mode) throw Errors.conflict("この決済は現在の決済モードでは返金できません");
-  if (!["captured", "partially_refunded"].includes(p.status)) throw Errors.conflict("確定済みの決済のみ返金できます");
-  if (amount > p.captured_amount - p.refunded_amount) throw Errors.invalid("返金可能額を超えています");
-  const earning = await maybeOne<{ id: string; net_amount: number; reversed_amount: number; status: string; creator_id: string }>(
-    db,
-    "select id, net_amount, reversed_amount, status, creator_id from public.earnings where payment_id = $1",
-    [paymentId],
-  );
-  const split = splitRefund({
-    gross: p.captured_amount,
-    creatorNet: earning?.net_amount ?? 0,
-    alreadyRefunded: p.refunded_amount,
-    alreadyReversed: earning?.reversed_amount ?? 0,
-    refund: amount,
-  });
-  const idempotencyKey = `refund:${paymentId}:${p.refunded_amount}`;
-  let refundRowId: string;
-  try {
+
+  // Reserve the refund under the payment lock, so two operators can never refund the same amount twice.
+  const reserved = await db.tx(async (q) => {
+    const p = await maybeOne<PaymentRow>(q, "select * from public.payments where id = $1 for update", [paymentId]);
+    if (!p) throw Errors.notFound("決済が見つかりません");
+    if (p.mode !== provider.mode) throw Errors.conflict("この決済は現在の決済モードでは返金できません");
+    if (!["captured", "partially_refunded"].includes(p.status)) throw Errors.conflict("確定済みの決済のみ返金できます");
+    if (amount > p.captured_amount - p.refunded_amount) throw Errors.invalid("返金可能額を超えています");
+    const open = await maybeOne<{ id: string; amount: number; creator_reversal_amount: number; idempotency_key: string; fresh: boolean }>(
+      q,
+      `select id, amount, creator_reversal_amount, idempotency_key, updated_at > now() - interval '2 minutes' as fresh
+       from public.refunds where payment_id = $1 and status = 'pending' and provider_refund_id is null order by created_at limit 1`,
+      [paymentId],
+    );
+    if (open) {
+      // An earlier attempt ended without an answer from the provider: repeat exactly that request.
+      if (open.fresh) throw Errors.conflict("この決済の返金処理が実行中です。しばらくしてから画面を更新してください");
+      if (open.amount !== amount) {
+        throw Errors.conflict(`結果が未確認の返金（${open.amount.toLocaleString("ja-JP")}円）があります。先に同じ金額で再実行してください`);
+      }
+      await q.query("update public.refunds set requested_by = $2, reason = $3 where id = $1", [open.id, actorId, reason.slice(0, 500)]);
+      return { rowId: open.id, key: open.idempotency_key, creatorReversal: open.creator_reversal_amount, payment: p };
+    }
+    const earning = await maybeOne<{ net_amount: number; reversed_amount: number }>(
+      q,
+      "select net_amount, reversed_amount from public.earnings where payment_id = $1",
+      [paymentId],
+    );
+    const split = splitRefund({
+      gross: p.captured_amount,
+      creatorNet: earning?.net_amount ?? 0,
+      alreadyRefunded: p.refunded_amount,
+      alreadyReversed: earning?.reversed_amount ?? 0,
+      refund: amount,
+    });
+    const n = await one<{ n: number }>(q, "select count(*)::int as n from public.refunds where payment_id = $1", [paymentId]);
+    const key = `refund:${paymentId}:${n.n}`;
     const row = await one<{ id: string }>(
-      db,
+      q,
       `insert into public.refunds (payment_id, amount, creator_reversal_amount, platform_fee_refund, reason, status, requested_by, idempotency_key)
        values ($1, $2, $3, $4, $5, 'pending', $6, $7) returning id`,
-      [paymentId, amount, split.creatorReversal, split.platformFeeRefund, reason.slice(0, 500), actorId, idempotencyKey],
+      [paymentId, amount, split.creatorReversal, split.platformFeeRefund, reason.slice(0, 500), actorId, key],
     );
-    refundRowId = row.id;
-  } catch (e) {
-    if (pgErrorCode(e) === PG_UNIQUE_VIOLATION) throw Errors.conflict("同じ返金処理が既に実行されています。画面を更新してください");
-    throw e;
-  }
-  let refund: { refundId: string; status: string };
+    return { rowId: row.id, key, creatorReversal: split.creatorReversal, payment: p };
+  });
+  const { rowId, key, creatorReversal, payment: p } = reserved;
+
+  let refund: { refundId: string; status: "pending" | "succeeded" | "failed" | "canceled" };
   try {
-    refund = await provider.refund({ intentId: p.provider_intent_id!, amount, idempotencyKey, metadata: { refundRowId, paymentId } });
-    if (split.creatorReversal > 0) {
-      const transfer = await maybeOne<{ provider_transfer_id: string | null }>(
-        db,
-        "select provider_transfer_id from public.transfers where payment_id = $1",
-        [paymentId],
-      );
-      if (transfer?.provider_transfer_id) {
-        await provider.reverseTransfer({ transferId: transfer.provider_transfer_id, amount: split.creatorReversal, idempotencyKey: `${idempotencyKey}:reversal` });
-      }
-    }
+    refund = await provider.refund({ intentId: p.provider_intent_id!, amount, idempotencyKey: key, metadata: { refundRowId: rowId, paymentId } });
   } catch (e) {
-    await db.query("update public.refunds set status = 'failed', failure_message = $2 where id = $1", [
-      refundRowId,
-      e instanceof Error ? e.message.slice(0, 300) : "refund failed",
-    ]);
-    throw Errors.payment("返金処理に失敗しました。決済代行サービスの管理画面を確認してください", "refund_failed");
+    const message = e instanceof Error ? e.message.slice(0, 300) : "refund failed";
+    if (isDefinitiveProviderError(e)) {
+      await db.query("update public.refunds set status = 'failed', failure_message = $2 where id = $1", [rowId, message]);
+      throw Errors.payment("返金できませんでした。決済代行サービスの管理画面を確認してください", "refund_failed");
+    }
+    await db.query("update public.refunds set failure_message = $2 where id = $1", [rowId, message]);
+    throw Errors.payment("返金の結果を確認できませんでした。数分後に同じ金額でもう一度実行してください（二重に返金されることはありません）", "refund_unknown");
   }
+  if (refund.status === "failed" || refund.status === "canceled") {
+    await db.query("update public.refunds set status = $2, provider_refund_id = $3 where id = $1", [rowId, refund.status, refund.refundId]);
+    throw Errors.payment("返金が決済代行サービスで拒否されました", "refund_failed");
+  }
+
   await db.tx(async (q) => {
-    await q.query("update public.refunds set provider_refund_id = $2, status = $3 where id = $1", [
-      refundRowId,
-      refund.refundId,
-      refund.status === "failed" ? "failed" : "succeeded",
-    ]);
-    const updated = await one<{ refunded_amount: number; captured_amount: number }>(
+    const claimed = await q.query(
+      "update public.refunds set provider_refund_id = $2, status = $3, failure_message = null where id = $1 and provider_refund_id is null returning id",
+      [rowId, refund.refundId, refund.status],
+    );
+    if (claimed.length === 0) return; // already booked by a concurrent retry of the same request
+    const updated = await one<{ refunded_amount: number }>(
       q,
       `update public.payments set refunded_amount = refunded_amount + $2,
               status = case when refunded_amount + $2 >= captured_amount then 'refunded' else 'partially_refunded' end
-       where id = $1 returning refunded_amount, captured_amount`,
+       where id = $1 returning refunded_amount`,
       [paymentId, amount],
     );
-    await q.query("insert into public.payment_events (payment_id, event_type, provider_event_id, amount) values ($1, 'refunded', $2, $3)", [
-      paymentId,
-      refund.refundId,
-      amount,
-    ]);
-    if (earning && split.creatorReversal > 0) {
-      const e = await one<{ status: string; reversed_amount: number; net_amount: number }>(
-        q,
-        "select status, reversed_amount, net_amount from public.earnings where id = $1 for update",
-        [earning.id],
-      );
-      const from = bucketForStatus(e.status);
+    await q.query(
+      "insert into public.payment_events (payment_id, event_type, provider_event_id, amount) values ($1, 'refunded', $2, $3) on conflict do nothing",
+      [paymentId, refund.refundId, amount],
+    );
+    const earning = await maybeOne<{ id: string; creator_id: string; status: string }>(
+      q,
+      "select id, creator_id, status from public.earnings where payment_id = $1 for update",
+      [paymentId],
+    );
+    if (earning && creatorReversal > 0) {
       await move(q, {
         creatorId: earning.creator_id,
         mode: p.mode,
         entryType: "refund_reversal",
-        from,
+        from: reversalBucket(earning.status),
         to: "reversed",
-        amount: split.creatorReversal,
+        amount: creatorReversal,
         earningId: earning.id,
-        refundId: refundRowId,
-        idempotencyKey: `reversal:${refundRowId}`,
+        refundId: rowId,
+        idempotencyKey: `reversal:${rowId}`,
         memo: `返金に伴う報酬取消（${reason.slice(0, 40)}）`,
       });
-      const reversed = e.reversed_amount + split.creatorReversal;
       await q.query(
-        `update public.earnings set reversed_amount = $2, status = case when $2 >= net_amount then 'reversed' else status end where id = $1`,
-        [earning.id, reversed],
+        `update public.earnings set reversed_amount = reversed_amount + $2,
+                status = case when reversed_amount + $2 >= net_amount then 'reversed' else status end
+         where id = $1`,
+        [earning.id, creatorReversal],
       );
+      await queueReversal(q, paymentId, creatorReversal);
     }
     await audit(q, {
       actorId,
       action: "payment.refund",
       targetType: "payment",
       targetId: paymentId,
-      details: { amount, creatorReversal: split.creatorReversal, reason, refundedTotal: updated.refunded_amount },
+      details: { amount, creatorReversal, reason, refundedTotal: updated.refunded_amount },
       ipHash,
     });
   });
+  await executePendingReversals(paymentId);
   await notify({
     userId: p.customer_id,
     type: "payment_succeeded",
@@ -300,7 +385,43 @@ export async function refundPayment(actorId: string, paymentId: string, amount: 
     body: `${amount.toLocaleString("ja-JP")}円を返金しました。カード会社によって反映まで日数がかかる場合があります。`,
     link: "/mypage/payments",
   });
-  return { refundId: refundRowId };
+  return { refundId: rowId };
+}
+
+/** Provider reported the final state of a refund (some refunds fail days later, e.g. closed cards). */
+async function applyRefundStatus(providerRefundId: string, status: "pending" | "succeeded" | "failed" | "canceled"): Promise<void> {
+  const db = await getDb();
+  const failed = await db.tx(async (q) => {
+    const r = await maybeOne<{ id: string; payment_id: string; amount: number; status: string }>(
+      q,
+      "select id, payment_id, amount, status from public.refunds where provider_refund_id = $1 for update",
+      [providerRefundId],
+    );
+    if (!r || r.status === status || r.status === "failed" || r.status === "canceled") return null;
+    await q.query("update public.refunds set status = $2 where id = $1", [r.id, status]);
+    if (status !== "failed" && status !== "canceled") return null;
+    // The money came back to the platform: the customer has NOT been refunded, so allow a new refund.
+    // The creator reversal stays booked; the next refund reverses only what is still missing.
+    await q.query(
+      `update public.payments set refunded_amount = greatest(refunded_amount - $2, 0),
+              status = case when refunded_amount - $2 <= 0 then 'captured' else 'partially_refunded' end
+       where id = $1 and status in ('refunded', 'partially_refunded')`,
+      [r.payment_id, r.amount],
+    );
+    await q.query(
+      "insert into public.payment_events (payment_id, event_type, provider_event_id, amount) values ($1, 'refund_failed', $2, $3) on conflict do nothing",
+      [r.payment_id, `${providerRefundId}:failed`, r.amount],
+    );
+    return r;
+  });
+  if (failed) {
+    await notifyStaff({
+      title: "返金がカード会社に拒否されました",
+      body: `${failed.amount.toLocaleString("ja-JP")}円の返金が完了しませんでした。購入者に連絡のうえ、再度返金してください。`,
+      link: "/admin/payments?tab=refunds",
+      adminOnly: true,
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -372,10 +493,10 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<"processed
       return "processed";
     }
     case "refund.updated":
+    case "refund.failed":
     case "refund.created": {
       const r = event.data.object;
-      const status = r.status === "succeeded" ? "succeeded" : r.status === "failed" ? "failed" : r.status === "canceled" ? "canceled" : "pending";
-      await db.query("update public.refunds set status = $2 where provider_refund_id = $1", [r.id, status]);
+      await applyRefundStatus(r.id, r.status === "succeeded" ? "succeeded" : r.status === "failed" ? "failed" : r.status === "canceled" ? "canceled" : "pending");
       return "processed";
     }
     case "charge.dispute.created":
@@ -402,8 +523,12 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<"processed
   }
 }
 
+/** Dispute states in which the card network has actually taken the money back from the platform. */
+const DISPUTE_OPEN = ["needs_response", "under_review"];
+
 async function handleDispute(d: Stripe.Dispute): Promise<void> {
   const db = await getDb();
+  const provider = await getPaymentProvider();
   const chargeId = typeof d.charge === "string" ? d.charge : d.charge.id;
   const intentId = typeof d.payment_intent === "string" ? d.payment_intent : (d.payment_intent?.id ?? null);
   const p = await maybeOne<PaymentRow>(
@@ -412,14 +537,15 @@ async function handleDispute(d: Stripe.Dispute): Promise<void> {
     [chargeId, intentId],
   );
   if (!p) return;
-  await db.tx(async (q) => {
-    const dispute = await one<{ id: string; creator_reversal_amount: number; status: string }>(
+  const outcome = await db.tx(async (q): Promise<"opened" | "won" | "lost" | null> => {
+    const before = await maybeOne<{ status: string }>(q, "select status from public.disputes where provider_dispute_id = $1 for update", [d.id]);
+    const dispute = await one<{ id: string; creator_reversal_amount: number }>(
       q,
       `insert into public.disputes (payment_id, provider_dispute_id, amount, reason, status, evidence_due_by)
        values ($1, $2, $3, $4, $5, $6::timestamptz)
        on conflict (provider_dispute_id) do update set status = excluded.status, amount = excluded.amount,
-         closed_at = case when excluded.status in ('won','lost') then now() else public.disputes.closed_at end
-       returning id, creator_reversal_amount, status`,
+         evidence_due_by = coalesce(excluded.evidence_due_by, public.disputes.evidence_due_by)
+       returning id, creator_reversal_amount`,
       [
         p.id,
         d.id,
@@ -429,21 +555,26 @@ async function handleDispute(d: Stripe.Dispute): Promise<void> {
         d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000).toISOString() : null,
       ],
     );
-    const earning = await maybeOne<{ id: string; status: string; net_amount: number; reversed_amount: number }>(
+    if (["won", "lost", "warning_closed"].includes(d.status)) {
+      await q.query("update public.disputes set closed_at = coalesce(closed_at, now()) where id = $1", [dispute.id]);
+    }
+    const earning = await maybeOne<{ id: string; status: string; net_amount: number; reversed_amount: number; hold_until: Date | null; paid_at: Date | null }>(
       q,
-      "select id, status, net_amount, reversed_amount from public.earnings where payment_id = $1 for update",
+      "select id, status, net_amount, reversed_amount, hold_until, paid_at from public.earnings where payment_id = $1 for update",
       [p.id],
     );
-    if (!earning) return;
-    const open = !["won", "lost", "warning_closed"].includes(d.status);
-    if ((open || d.status === "lost") && dispute.creator_reversal_amount === 0) {
+    const taken = DISPUTE_OPEN.includes(d.status) || d.status === "lost";
+    if (taken) {
+      await q.query("update public.payments set status = 'disputed' where id = $1 and status in ('captured', 'partially_refunded', 'refunded')", [p.id]);
+    }
+    if (taken && earning && dispute.creator_reversal_amount === 0) {
       const amount = earning.net_amount - earning.reversed_amount;
       if (amount > 0) {
         await move(q, {
           creatorId: p.creator_id,
           mode: p.mode,
           entryType: "dispute_reversal",
-          from: bucketForStatus(earning.status),
+          from: reversalBucket(earning.status),
           to: "reversed",
           amount,
           earningId: earning.id,
@@ -453,30 +584,87 @@ async function handleDispute(d: Stripe.Dispute): Promise<void> {
         });
         await q.query("update public.earnings set reversed_amount = reversed_amount + $2, status = 'reversed' where id = $1", [earning.id, amount]);
         await q.query("update public.disputes set creator_reversal_amount = $2 where id = $1", [dispute.id, amount]);
-        await q.query("update public.payments set status = 'disputed' where id = $1", [p.id]);
+        await queueReversal(q, p.id, amount);
       }
     }
-    if (d.status === "won" && dispute.creator_reversal_amount > 0) {
-      // Reinstate internally; the platform re-sends funds to the creator from the admin console (manual step).
-      await move(q, {
-        creatorId: p.creator_id,
-        mode: p.mode,
-        entryType: "dispute_reinstated",
-        from: "reversed",
-        to: "available",
-        amount: dispute.creator_reversal_amount,
-        earningId: earning.id,
-        disputeId: dispute.id,
-        idempotencyKey: `dispute:${dispute.id}:reinstate`,
-        memo: "チャージバック勝訴による報酬復元（送金は管理者が手動対応）",
-      });
-      await q.query("update public.earnings set reversed_amount = greatest(reversed_amount - $2, 0), status = 'available' where id = $1", [
-        earning.id,
-        dispute.creator_reversal_amount,
-      ]);
-      await q.query("update public.payments set status = 'captured' where id = $1", [p.id]);
+    if (d.status === "won") {
+      const back = dispute.creator_reversal_amount;
+      const done = await maybeOne(q, "select 1 from public.ledger_entries where idempotency_key = $1", [`dispute:${dispute.id}:reinstate`]);
+      if (!done && earning && back > 0) {
+        // Give the share back: cancel the part of the reversal that never reached the provider, re-send the rest.
+        const t = await maybeOne<{ id: string; pending_reversal: number }>(
+          q,
+          "select id, pending_reversal from public.transfers where payment_id = $1 and kind = 'charge' for update",
+          [p.id],
+        );
+        const unexecuted = Math.min(t?.pending_reversal ?? 0, back);
+        if (t && unexecuted > 0) await q.query("update public.transfers set pending_reversal = pending_reversal - $2 where id = $1", [t.id, unexecuted]);
+        const resend = t ? back - unexecuted : 0;
+        if (resend > 0) {
+          const account = await one<{ provider_account_id: string }>(q, "select provider_account_id from public.connected_accounts where creator_id = $1", [p.creator_id]);
+          // Throws when the platform balance is too low: everything rolls back and the webhook is retried.
+          const sent = await provider.createTransfer({
+            accountId: account.provider_account_id,
+            amount: resend,
+            idempotencyKey: `dispute:${dispute.id}:reinstate`,
+            metadata: { disputeId: dispute.id, paymentId: p.id },
+          });
+          await q.query(
+            `insert into public.transfers (earning_id, payment_id, creator_id, provider_transfer_id, amount, mode, kind, dispute_id)
+             values ($1, $2, $3, $4, $5, $6, 'reinstatement', $7) on conflict (provider_transfer_id) do nothing`,
+            [earning.id, p.id, p.creator_id, sent.transferId, resend, p.mode, dispute.id],
+          );
+        }
+        const status = earning.paid_at ? "paid" : earning.hold_until && earning.hold_until.getTime() > Date.now() ? "held" : "available";
+        await move(q, {
+          creatorId: p.creator_id,
+          mode: p.mode,
+          entryType: "dispute_reinstated",
+          from: "reversed",
+          to: reversalBucket(status),
+          amount: back,
+          earningId: earning.id,
+          disputeId: dispute.id,
+          idempotencyKey: `dispute:${dispute.id}:reinstate`,
+          memo: "チャージバック勝訴による報酬復元",
+        });
+        await q.query("update public.earnings set reversed_amount = greatest(reversed_amount - $2, 0), status = $3 where id = $1", [earning.id, back, status]);
+      }
+      await q.query(
+        `update public.payments set status = case when refunded_amount >= captured_amount then 'refunded' when refunded_amount > 0 then 'partially_refunded' else 'captured' end
+         where id = $1 and status = 'disputed'`,
+        [p.id],
+      );
     }
+    if (before?.status === d.status) return null; // repeated delivery: nothing new to announce
+    if (d.status === "won") return "won";
+    if (d.status === "lost") return "lost";
+    return before ? null : "opened";
   });
+  await executePendingReversals(p.id);
+  if (!outcome) return;
+  const creator = await maybeOne<{ user_id: string }>(db, "select user_id from public.creator_profiles where id = $1", [p.creator_id]);
+  const yen = `${d.amount.toLocaleString("ja-JP")}円`;
+  await notifyStaff({
+    title: outcome === "opened" ? "チャージバックが申請されました" : outcome === "won" ? "チャージバックに勝訴しました" : "チャージバックが確定しました（敗訴）",
+    body:
+      outcome === "opened"
+        ? `${yen}の異議申し立てです。期限までに Stripe の管理画面で証拠を提出してください。`
+        : outcome === "won"
+          ? `${yen}が返還されました。出品者の報酬も自動で復元しました。`
+          : `${yen}の返還が確定しました。`,
+    link: "/admin/payments?tab=disputes",
+    adminOnly: true,
+  });
+  if (creator && outcome !== "lost") {
+    await notify({
+      userId: creator.user_id,
+      type: "payout",
+      title: outcome === "opened" ? "報酬の一部が保留になりました" : "保留になっていた報酬が復元されました",
+      body: outcome === "opened" ? "購入者のカード会社から支払いの異議申し立てがあったため、該当する通話の報酬を保留しています。" : undefined,
+      link: "/creator/earnings",
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------

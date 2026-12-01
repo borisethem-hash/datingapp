@@ -68,7 +68,13 @@ export default async function SummaryPage({ params, searchParams }: { params: Pr
         <div className="flex items-center gap-3">
           <UserAvatar name={v.peer.nickname} src={v.peer.avatarUrl} className="size-12" />
           <div>
-            <p className="font-bold">{v.peer.nickname} さん</p>
+            {isCustomer ? (
+              <p className="font-bold">{v.peer.nickname} さん</p>
+            ) : (
+              <Link href={`/members/${v.customerId}`} className="font-bold text-primary hover:underline">
+                {v.peer.nickname} さん
+              </Link>
+            )}
             <p className="text-xs text-muted-foreground">{perMinute(v.pricePerMinute)}</p>
           </div>
           <span className="ml-auto">

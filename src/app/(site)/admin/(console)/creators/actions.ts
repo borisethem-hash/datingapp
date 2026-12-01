@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireApiPermission } from "@/server/auth/session";
 import { requestMeta, runAction } from "@/server/http/action";
-import { createInvitation, reviewCreatorProfile } from "@/server/services/verification";
+import { createInvitation, reviewCreatorProfile, revokeInvitation } from "@/server/services/verification";
 import { rateLimit } from "@/server/services/rate-limit";
 import type { ActionResult } from "@/lib/schemas";
 import { parseInput } from "../../_lib/validate";
@@ -38,5 +38,15 @@ export async function inviteCreatorAction(input: unknown): Promise<ActionResult<
     const link = await createInvitation(actor.id, v.email.trim(), ipHash);
     revalidatePath("/admin/creators");
     return { link };
+  });
+}
+
+export async function revokeInvitationAction(id: unknown): Promise<ActionResult> {
+  return runAction(async () => {
+    const actor = await requireApiPermission("admin:creators");
+    const invitationId = parseInput(z.uuid(), id);
+    const { ipHash } = await requestMeta();
+    await revokeInvitation(actor.id, invitationId, ipHash);
+    revalidatePath("/admin/creators");
   });
 }

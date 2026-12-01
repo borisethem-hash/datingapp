@@ -4,8 +4,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AdminCard, EmptyRow, JsonPreview, KeyValues, Pill } from "@/components/admin/ui";
 import { JOB_LABELS, jobStatus } from "@/components/admin/labels";
 import { RunPayoutsButton } from "@/components/admin/run-payouts-button";
+import { RunReconcileButton } from "@/components/admin/run-reconcile-button";
 import { requirePageStaff } from "@/server/auth/session";
-import { listJobRuns } from "@/server/services/jobs";
+import { lastJobRuns, listJobRuns } from "@/server/services/jobs";
+import { listProblemWebhooks } from "@/server/services/admin";
+import { schedulerEnabled } from "@/server/scheduler";
 import { getServiceStatus } from "@/server/env";
 import { dateTimeJa, durationJa, relativeJa } from "@/lib/format";
 
@@ -13,20 +16,27 @@ export const metadata: Metadata = { title: "定期ジョブ" };
 
 export default async function AdminJobsPage() {
   await requirePageStaff("/admin/jobs", { adminOnly: true });
-  const rows = await listJobRuns(50);
+  const [rows, lastRuns, webhooks] = await Promise.all([listJobRuns(50), lastJobRuns(), listProblemWebhooks()]);
+  const scheduler = schedulerEnabled();
   const cron = getServiceStatus().cron;
-  const lastOf = (name: string) => rows.find((r) => r.job_name === name);
+  const lastOf = (name: string) => lastRuns.find((r) => r.job_name === name);
 
   return (
     <>
-      <PageTitle title="定期ジョブ" description="決済の整合・予約の期限処理・報酬の確定と出金を定期的に実行します。" actions={<RunPayoutsButton />} />
+      <PageTitle title="定期ジョブ" description="決済の整合・予約の期限処理・報酬の確定と出金を定期的に実行します。" actions={<><RunReconcileButton /><RunPayoutsButton /></>} />
       <AdminCard className="mb-6" title="実行状況">
         <KeyValues
           className="lg:grid-cols-3"
           items={[
             {
-              label: "CRON_SECRET",
-              value: cron === "ok" ? "設定済み" : cron === "demo" ? "デモモード（未設定）" : <span className="text-destructive">未設定（定期実行できません）</span>,
+              label: "自動実行",
+              value: scheduler ? (
+                "サーバー内で実行（整合処理は毎分・出金は12時間ごと）"
+              ) : cron === "ok" ? (
+                "外部の定期実行サービスから実行"
+              ) : (
+                <span className="text-destructive">停止中（CRON_SECRET を設定し、外部から定期実行してください）</span>
+              ),
             },
             ...(["reconcile", "payouts"] as const).map((name) => {
               const last = lastOf(name);
@@ -45,6 +55,32 @@ export default async function AdminJobsPage() {
           ]}
         />
       </AdminCard>
+      {webhooks.length > 0 && (
+        <AdminCard className="mb-6" title="処理できていない Webhook" description="自動で再試行されます（最大6回）。" flush>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">受信日時</TableHead>
+                <TableHead>送信元</TableHead>
+                <TableHead>種類</TableHead>
+                <TableHead className="text-right">試行</TableHead>
+                <TableHead className="pr-5">エラー</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {webhooks.map((w) => (
+                <TableRow key={w.id}>
+                  <TableCell className="pl-5 text-muted-foreground">{dateTimeJa(w.received_at)}</TableCell>
+                  <TableCell>{w.provider}</TableCell>
+                  <TableCell className="font-mono text-xs">{w.event_type}</TableCell>
+                  <TableCell className="text-right tabular">{w.attempts}</TableCell>
+                  <TableCell className="max-w-96 pr-5 text-xs break-words whitespace-normal text-destructive">{w.last_error ?? ""}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </AdminCard>
+      )}
       <AdminCard title="実行履歴" description="直近50件" flush>
         <Table>
           <TableHeader>

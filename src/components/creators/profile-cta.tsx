@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Phone, PhoneOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PresenceBadge, type PresenceKind } from "./presence-badge";
-import { api } from "@/lib/api-client";
+import { useLivePresence } from "./live-presence";
 import { perMinute } from "@/lib/format";
 
 interface Props {
@@ -71,19 +70,7 @@ function Actions({ presence, p }: { presence: PresenceKind; p: Props }) {
 
 /** Price + call / booking buttons. Fixed to the bottom on phones, sticky side card on desktop. */
 export function ProfileCta(p: Props) {
-  const [presence, setPresence] = useState<PresenceKind>(p.initialPresence);
-  useEffect(() => {
-    const t = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const res = await api<{ presence: PresenceKind }>(`/api/creators/presence?creatorId=${p.creatorId}`);
-        setPresence(res.presence);
-      } catch {
-        // keep last known state
-      }
-    }, 15_000);
-    return () => clearInterval(t);
-  }, [p.creatorId]);
+  const presence = useLivePresence(p.creatorId, p.initialPresence);
 
   return (
     <>

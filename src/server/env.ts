@@ -135,7 +135,10 @@ export function getServiceStatus(): ServiceStatus {
 }
 
 function paymentState(e: AppEnv): ServiceState {
-  if (!e.stripeSecretKey || !e.stripePublishableKey || !e.stripeWebhookSecret) return "missing";
+  // The Connect secret is required too: payout.paid / payout.failed arrive only on the connected-account
+  // endpoint, so without it payouts would stay "processing" forever. (`stripe listen` uses one secret
+  // for both; set the same value twice.)
+  if (!e.stripeSecretKey || !e.stripePublishableKey || !e.stripeWebhookSecret || !e.stripeConnectWebhookSecret) return "missing";
   const live = e.stripeSecretKey.startsWith("sk_live_") || e.stripeSecretKey.startsWith("rk_live_");
   // Live keys are refused unless PAYMENTS_LIVE_ENABLED=true has been set deliberately
   // (only after Stripe has reviewed and approved this business).

@@ -2,6 +2,26 @@ import postgres from "postgres";
 import type { Db, Queryable, SqlParam } from "./types";
 
 /**
+ * Type overrides for postgres.js.
+ *
+ * json / jsonb: by convention (see types.ts) the services pass JSON that is ALREADY serialised.
+ * postgres.js would JSON.stringify that string again and store a jsonb *string* ("{\"a\":1}") instead of
+ * an object: settings, notification preferences and webhook payloads would silently be unusable.
+ */
+export const PG_TYPES = {
+  // int8 and numeric -> number (all money columns are int4; aggregates may be int8/numeric)
+  int8: { to: 20, from: [20], serialize: (v: number) => String(v), parse: (v: string) => Number(v) },
+  numeric: { to: 1700, from: [1700], serialize: (v: number) => String(v), parse: (v: string) => Number(v) },
+  date: { to: 1082, from: [1082], serialize: (v: string) => v, parse: (v: string) => v },
+  json: {
+    to: 114,
+    from: [114, 3802],
+    serialize: (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v)),
+    parse: (v: string) => JSON.parse(v) as unknown,
+  },
+};
+
+/**
  * Production driver: postgres.js connected to Supabase Postgres (use the transaction pooler URL,
  * port 6543, on serverless platforms). Prepared statements are disabled (`prepare: false`), which is
  * what the Supabase transaction pooler requires.
@@ -16,28 +36,23 @@ export function createPostgresDb(url: string): Db {
     idle_timeout: 20,
     connect_timeout: 10,
     prepare: false,
-    types: {
-      // int8 and numeric -> number (all money columns are int4; aggregates may be int8/numeric)
-      int8: { to: 20, from: [20], serialize: (v: number) => String(v), parse: (v: string) => Number(v) },
-      numeric: { to: 1700, from: [1700], serialize: (v: number) => String(v), parse: (v: string) => Number(v) },
-      date: { to: 1082, from: [1082], serialize: (v: string) => v, parse: (v: string) => v },
-    },
+    types: PG_TYPES,
     connection: { application_name: "talkroom", TimeZone: "UTC" },
   });
 
-  const run = (s: postgres.Sql | postgres.TransactionSql): Queryable => ({
+  const run = (s: postgres.Sql<never> | postgres.TransactionSql<never>): Queryable => ({
     async query<T>(text: string, params: SqlParam[] = []): Promise<T[]> {
       const rows = await s.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
       return rows as unknown as T[];
     },
   });
 
-  const base = run(sql);
+  const base = run(sql as unknown as postgres.Sql<never>);
   return {
     kind: "postgres",
     query: base.query,
     async tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
-      const result = await sql.begin(async (t) => fn(run(t)));
+      const result = await sql.begin(async (t) => fn(run(t as unknown as postgres.TransactionSql<never>)));
       return result as T;
     },
   };

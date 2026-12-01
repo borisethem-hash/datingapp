@@ -6,19 +6,20 @@ import { NotificationPrefsForm, type PrefRow } from "@/components/mypage/notific
 import { PushSubscriptionCard } from "@/components/mypage/push-subscription";
 import { requirePageUser } from "@/server/auth/session";
 import { getOwnProfile } from "@/server/services/users";
-import { effectivePrefs, listNotifications, NOTIFICATION_TYPES, type NotificationPrefs, type NotificationType } from "@/server/services/notifications";
+import { effectivePrefs, listNotifications, NOTIFICATION_TYPES, STAFF_NOTIFICATION_TYPES, type NotificationPrefs, type NotificationType } from "@/server/services/notifications";
 import { dateTimeJa, relativeJa } from "@/lib/format";
 
 export const metadata: Metadata = { title: "お知らせ", robots: { index: false } };
 
 /** Notification types that only concern creators (hidden from members' preference list). */
-const CREATOR_TYPES = new Set<NotificationType>(["incoming_call", "call_request", "reservation_requested", "review_posted", "verification_result", "payout"]);
+const CREATOR_TYPES = new Set<NotificationType>(["incoming_call", "call_request", "reservation_requested", "review_posted", "payout"]);
 
 export default async function NotificationsPage() {
   const user = await requirePageUser("/mypage/notifications");
   const [rows, profile] = await Promise.all([listNotifications(user.id, 100), getOwnProfile(user.id)]);
   const prefs = (profile?.notification_prefs ?? {}) as NotificationPrefs;
   const isCreator = Boolean(user.creatorId);
+  const isStaff = user.roles.includes("admin") || user.roles.includes("moderator");
   const now = requestTime();
 
   const items: NotificationItem[] = rows.map((n) => ({
@@ -34,6 +35,7 @@ export default async function NotificationsPage() {
 
   const prefRows: PrefRow[] = (Object.keys(NOTIFICATION_TYPES) as NotificationType[])
     .filter((t) => isCreator || !CREATOR_TYPES.has(t))
+    .filter((t) => isStaff || !STAFF_NOTIFICATION_TYPES.includes(t))
     .map((t): PrefRow => ({ type: t, label: NOTIFICATION_TYPES[t].label, ...effectivePrefs(prefs, t), group: CREATOR_TYPES.has(t) ? "creator" : "member" }));
 
   return (

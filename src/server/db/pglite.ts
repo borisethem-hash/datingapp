@@ -17,6 +17,9 @@ const parsers = {
   [types.DATE]: (v: string) => v,
 };
 
+/** Demo databases created before migrations were tracked contain everything up to this file. */
+const UNTRACKED_BASELINE = "20261130000100_harden_profile_cards.sql";
+
 function wrap(pg: PGlite | Parameters<Parameters<PGlite["transaction"]>[0]>[0]): Queryable {
   return {
     async query<T>(text: string, params: SqlParam[] = []): Promise<T[]> {
@@ -24,6 +27,28 @@ function wrap(pg: PGlite | Parameters<Parameters<PGlite["transaction"]>[0]>[0]):
       return res.rows;
     },
   };
+}
+
+/** Applies migrations that this (persisted) demo database has not seen yet. */
+async function migrate(pg: PGlite, fresh: boolean): Promise<void> {
+  await pg.exec("create table if not exists public.demo_migrations (name text primary key, applied_at timestamptz not null default now())");
+  await pg.exec("alter table public.demo_migrations enable row level security");
+  const applied = new Set((await pg.query<{ name: string }>("select name from public.demo_migrations")).rows.map((r) => r.name));
+  const files = loadMigrations({ includeSupabaseOnly: false });
+  if (!fresh && applied.size === 0) {
+    for (const f of files.filter((f) => f.name <= UNTRACKED_BASELINE)) applied.add(f.name);
+  }
+  for (const file of files) {
+    if (!applied.has(file.name)) {
+      try {
+        await pg.exec(file.sql);
+      } catch (error) {
+        throw new Error(`Migration ${file.name} failed: ${(error as Error).message}`);
+      }
+    }
+    await pg.query("insert into public.demo_migrations (name) values ($1) on conflict do nothing", [file.name]);
+  }
+  await pg.exec(loadDemoSql("demo-extras.sql"));
 }
 
 export async function createPgliteDb(dataDir: string | undefined): Promise<{ db: Db; pg: PGlite; fresh: boolean }> {
@@ -38,18 +63,9 @@ export async function createPgliteDb(dataDir: string | undefined): Promise<{ db:
     "select to_regclass('public.profiles') is not null as exists",
   );
   const fresh = !existing.rows[0]?.exists;
-  if (fresh) {
-    await pg.exec(loadDemoSql("demo-shim.sql"));
-    for (const file of loadMigrations({ includeSupabaseOnly: false })) {
-      try {
-        await pg.exec(file.sql);
-      } catch (error) {
-        throw new Error(`Migration ${file.name} failed: ${(error as Error).message}`);
-      }
-    }
-    await pg.exec(loadDemoSql("demo-extras.sql"));
-    await pg.exec(loadSeedSql());
-  }
+  if (fresh) await pg.exec(loadDemoSql("demo-shim.sql"));
+  await migrate(pg, fresh);
+  if (fresh) await pg.exec(loadSeedSql());
 
   const base = wrap(pg);
   const db: Db = {

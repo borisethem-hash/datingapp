@@ -66,7 +66,7 @@ export default async function CreatorCallsPage({ searchParams }: Props) {
                     href={`/call/${r.id}/summary`}
                     className="flex items-center gap-3 rounded-2xl border border-border/80 bg-white p-3 shadow-card transition-shadow hover:shadow-lift"
                   >
-                    <UserAvatar name={r.customer_nickname} src={null} className="size-10" />
+                    <UserAvatar name={r.customer_nickname} src={r.customer_avatar} className="size-10" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <p className="truncate text-sm font-bold">{r.customer_nickname} さん</p>

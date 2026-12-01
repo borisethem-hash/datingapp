@@ -84,8 +84,8 @@ export interface Balances {
   reversed: number;
 }
 
-export async function balances(creatorId: string, mode?: "demo" | "test" | "live"): Promise<Balances> {
-  const db = await getDb();
+export async function balances(creatorId: string, mode?: "demo" | "test" | "live", tx?: Queryable): Promise<Balances> {
+  const db = tx ?? (await getDb());
   const rows = await db.query<{ bucket: Bucket; total: number }>(
     `select bucket, coalesce(sum(amount), 0)::float8 as total from public.ledger_entries
      where creator_id = $1 and ($2::text is null or mode = $2) group by bucket`,
@@ -96,21 +96,12 @@ export async function balances(creatorId: string, mode?: "demo" | "test" | "live
   return b;
 }
 
-/** Bucket that currently holds an earning in the given status. */
-export function bucketForStatus(status: string): Bucket {
-  switch (status) {
-    case "pending":
-      return "pending";
-    case "held":
-      return "held";
-    case "available":
-    case "failed":
-      return "available";
-    case "processing":
-      return "processing";
-    case "paid":
-      return "paid";
-    default:
-      return "reversed";
-  }
+/**
+ * Bucket a refund / dispute reversal is taken from. Money that is already on its way to the bank
+ * ("processing") or paid out cannot be taken back from there: it becomes a debt against the available
+ * balance (which may go negative) and runPayouts() settles it with the creator's next earnings.
+ */
+export function reversalBucket(status: string): Bucket {
+  if (status === "pending" || status === "held") return status;
+  return "available";
 }

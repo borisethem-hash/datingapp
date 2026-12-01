@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/common/native-select";
 import { EmptyState } from "@/components/common/empty-state";
 import { CreatorGrid } from "./creator-card";
+import { PresenceRealtime } from "./live-presence";
 import { SortSelect } from "./sort-select";
 import { searchCreators, type CreatorSort } from "@/server/services/creators";
 
@@ -167,9 +168,16 @@ export async function SearchView({
           <SortSelect value={f.sort} />
         </div>
         {result.items.length === 0 ? (
-          <EmptyState icon={UserSearch} title="条件に合う出品者が見つかりませんでした" description="キーワードや条件を変えてお試しください。" action={<Button asChild variant="outline"><Link href={basePath}>条件をクリア</Link></Button>} />
+          activeFilters > 0 ? (
+            <EmptyState icon={UserSearch} title="条件に合う出品者はいません" action={<Button asChild variant="outline"><Link href={basePath}>条件をクリア</Link></Button>} />
+          ) : (
+            <EmptyState icon={UserSearch} title={forcedCategory ? "このカテゴリーの出品者はまだいません" : "出品者はまだいません"} />
+          )
         ) : (
-          <CreatorGrid items={result.items} />
+          <>
+            <PresenceRealtime />
+            <CreatorGrid items={result.items} />
+          </>
         )}
         {pages > 1 && (
           <nav className="mt-6 flex items-center justify-center gap-2" aria-label="ページ送り">

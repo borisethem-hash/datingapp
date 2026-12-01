@@ -3,7 +3,7 @@ import { getDb, maybeOne, one } from "@/server/db";
 import { Errors } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
 import { audit } from "./audit";
-import { notify } from "./notifications";
+import { notify, notifyStaff } from "./notifications";
 import { terminateSession } from "./calls";
 
 export const REPORT_CATEGORIES = {
@@ -56,20 +56,41 @@ export async function createReport(reporter: SessionUser, input: ReportInput): P
      values ($1, $2, $3, $4, $5, $6) returning id`,
     [reporter.id, target, input.callSessionId ?? null, input.reviewId ?? null, input.category, input.detail?.slice(0, 2000) ?? null],
   );
+  const urgent = input.category === "minor" || input.category === "sexual_request";
+  await notifyStaff({
+    title: `${urgent ? "【至急】" : ""}新しい通報があります（${REPORT_CATEGORIES[input.category]}）`,
+    body: input.detail?.slice(0, 200) || undefined,
+    link: "/admin/reports",
+  });
   return row.id;
 }
 
 export async function updateReport(actorId: string, reportId: string, input: { status: "open" | "in_review" | "resolved" | "dismissed"; resolution?: string | null }, ipHash?: string): Promise<void> {
   const db = await getDb();
-  await db.tx(async (q) => {
-    const rows = await q.query(
+  const closed = await db.tx(async (q) => {
+    const before = await maybeOne<{ status: string; reporter_id: string }>(q, "select status, reporter_id from public.reports where id = $1 for update", [reportId]);
+    if (!before) throw Errors.notFound("通報が見つかりません");
+    await q.query(
       `update public.reports set status = $2, resolution = coalesce($3, resolution), assigned_to = coalesce(assigned_to, $4),
               resolved_at = case when $2 in ('resolved','dismissed') then now() else null end
-       where id = $1 returning id`,
+       where id = $1`,
       [reportId, input.status, input.resolution ?? null, actorId],
     );
-    if (rows.length === 0) throw Errors.notFound("通報が見つかりません");
     await audit(q, { actorId, action: "report.update", targetType: "report", targetId: reportId, details: input, ipHash });
+    const done = (s: string) => s === "resolved" || s === "dismissed";
+    return done(input.status) && !done(before.status) ? before.reporter_id : null;
+  });
+  if (closed) await notifyReporter(closed);
+}
+
+/** Closes the loop with the reporter without disclosing which action was taken against whom. */
+async function notifyReporter(reporterId: string): Promise<void> {
+  await notify({
+    userId: reporterId,
+    type: "report_result",
+    title: "ご報告いただいた内容の確認が完了しました",
+    body: "ご協力ありがとうございました。プライバシー保護のため、対応の詳細はお伝えできない場合があります。",
+    link: "/mypage/notifications",
   });
 }
 
@@ -95,6 +116,7 @@ export async function moderateUser(
   if (!reason.trim()) throw Errors.invalid("理由を入力してください");
   if (actorId === userId) throw Errors.invalid("自分自身には操作できません");
   const db = await getDb();
+  let reporter: string | null = null;
   const live = await db.tx(async (q) => {
     const target = await maybeOne<{ id: string }>(q, "select id from public.profiles where id = $1 for update", [userId]);
     if (!target) throw Errors.notFound("ユーザーが見つかりません");
@@ -137,10 +159,12 @@ export async function moderateUser(
       );
     }
     if (opts.reportId) {
-      await q.query("update public.reports set status = 'resolved', resolved_at = now(), resolution = coalesce(resolution, $2) where id = $1", [
-        opts.reportId,
-        `${MODERATION_LABELS[action]}: ${reason.slice(0, 200)}`,
-      ]);
+      const closed = await q.query<{ reporter_id: string }>(
+        `update public.reports set status = 'resolved', resolved_at = now(), resolution = coalesce(resolution, $2), assigned_to = coalesce(assigned_to, $3)
+         where id = $1 and status in ('open', 'in_review') returning reporter_id`,
+        [opts.reportId, `${MODERATION_LABELS[action]}: ${reason.slice(0, 200)}`, actorId],
+      );
+      reporter = closed[0]?.reporter_id ?? null;
     }
     await audit(q, { actorId, action: `moderation.${action}`, targetType: "user", targetId: userId, details: { reason, days: opts.days ?? null, reportId: opts.reportId ?? null }, ipHash: opts.ipHash });
     if (action === "suspend" || action === "ban") {
@@ -153,20 +177,47 @@ export async function moderateUser(
     return [];
   });
   for (const s of live) await terminateSession(s.id, { reason: "admin_terminated", actorId });
+  const notifyTo = reporter as string | null;
+  if (notifyTo) await notifyReporter(notifyTo);
   await notify({
     userId,
     type: "moderation",
     title: `運営からのお知らせ（${MODERATION_LABELS[action]}）`,
-    body: `理由: ${reason}\n内容に異議がある場合はマイページの「お問い合わせ」から異議申し立てができます。`,
+    body: `理由: ${reason}\n内容に異議がある場合は「プロフィール・設定」から異議申し立てができます。`,
     link: "/mypage/settings",
   });
 }
 
-export async function createAppeal(user: SessionUser, body: string): Promise<void> {
-  if (!body.trim()) throw Errors.invalid("内容を入力してください");
+/** Moderation history of a member and the state of their latest appeal (shown in their settings). */
+export async function getOwnModeration(userId: string) {
   const db = await getDb();
-  const last = await maybeOne<{ id: string }>(db, "select id from public.moderation_actions where user_id = $1 order by created_at desc limit 1", [user.id]);
+  const [actions, appeal] = await Promise.all([
+    db.query<{ id: string; action: ModerationAction; reason: string; created_at: Date; expires_at: Date | null }>(
+      "select id, action, reason, created_at, expires_at from public.moderation_actions where user_id = $1 order by created_at desc limit 10",
+      [userId],
+    ),
+    maybeOne<{ status: "open" | "accepted" | "rejected"; body: string; response: string | null; created_at: Date; moderation_action_id: string | null }>(
+      db,
+      "select status, body, response, created_at, moderation_action_id from public.appeals where user_id = $1 order by created_at desc limit 1",
+      [userId],
+    ),
+  ]);
+  return { actions, appeal };
+}
+
+export async function createAppeal(user: SessionUser, body: string): Promise<void> {
+  if (!body.trim()) throw Errors.invalid("内容を入力してください", { fieldErrors: { body: "内容を入力してください" } });
+  const db = await getDb();
+  const last = await maybeOne<{ id: string }>(
+    db,
+    "select id from public.moderation_actions where user_id = $1 and action not in ('restore', 'unhide_profile') order by created_at desc limit 1",
+    [user.id],
+  );
+  if (!last) throw Errors.conflict("異議申し立ての対象となる措置はありません");
+  const open = await maybeOne(db, "select 1 from public.appeals where user_id = $1 and (status = 'open' or moderation_action_id = $2)", [user.id, last.id]);
+  if (open) throw Errors.conflict("この措置への異議申し立ては既に受け付けています");
   await db.query("insert into public.appeals (user_id, moderation_action_id, body) values ($1, $2, $3)", [user.id, last?.id ?? null, body.slice(0, 2000)]);
+  await notifyStaff({ title: "異議申し立てがあります", body: `${user.nickname} さん`, link: "/admin/reports?tab=appeals" });
 }
 
 export async function resolveAppeal(actorId: string, appealId: string, decision: "accepted" | "rejected", response: string, ipHash?: string): Promise<void> {

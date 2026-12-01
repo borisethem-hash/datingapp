@@ -6,6 +6,8 @@ import { getPresence } from "./presence";
 import { getSettings } from "./settings";
 import { maxMinutesAllowed } from "./calls";
 import { reservationJoinState } from "./reservations";
+import { isBlockedEitherWay } from "./blocks";
+import { missingCallService, payoutAccountReady } from "./readiness";
 
 export async function getCheckoutInfo(creatorId: string, userId: string, reservationId: string | null) {
   const settings = await getSettings();
@@ -13,7 +15,7 @@ export async function getCheckoutInfo(creatorId: string, userId: string, reserva
   if (!creator) return null;
   const isPublic = creator.status === "approved" && creator.verification_status === "verified" && creator.account_status === "active";
   const db = await getDb();
-  const presence = await getPresence(creatorId);
+  const presence = await getPresence(creatorId, userId);
   let price = creator.price_per_minute;
   let cap = settings.maxCallMinutes;
   let reservation: { id: string; startAt: Date; endAt: Date; duration: number; joinState: "open" | "not_yet" | "closed" } | null = null;
@@ -40,6 +42,11 @@ export async function getCheckoutInfo(creatorId: string, userId: string, reserva
     options,
     reservation,
     paymentsEnabled: settings.paymentsEnabled,
+    missingService: missingCallService(),
+    accountReady: await payoutAccountReady(db, creator.id),
+    blocked: await isBlockedEitherWay(db, userId, creator.user_id),
+    identityRequired: settings.requireCustomerIdentity,
+    limitWarningSeconds: settings.limitWarningSeconds,
     ringTimeoutSeconds: settings.ringTimeoutSeconds,
   };
 }

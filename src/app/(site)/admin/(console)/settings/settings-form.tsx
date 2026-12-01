@@ -133,7 +133,7 @@ export function SettingsForm({ initial }: { initial: F }) {
     </Field>
   );
 
-  const toggle = (name: "reservationRequiresApproval" | "publicCreatorSignup" | "requireCreatorReview" | "maintenanceMode" | "paymentsEnabled", label: string, description: string) => (
+  const toggle = (name: "reservationRequiresApproval" | "publicCreatorSignup" | "requireCreatorReview" | "requireCustomerIdentity" | "maintenanceMode" | "paymentsEnabled", label: string, description: string) => (
     <Controller
       control={control}
       name={name}
@@ -263,6 +263,18 @@ export function SettingsForm({ initial }: { initial: F }) {
             </Field>
           )}
         />
+      </Section>
+
+      <Section title="本人確認">
+        <Field id="identityMethod" label="出品者の本人確認の方法" error={err("identityMethod")} hint="変更すると、すべての出品者の本人確認状態が再判定されます" className="sm:col-span-2">
+          <NativeSelect id="identityMethod" {...register("identityMethod")}>
+            <option value="document">本人確認書類を運営が審査する</option>
+            <option value="stripe">Stripe の本人確認のみ</option>
+            <option value="both">書類の審査と Stripe の両方</option>
+          </NativeSelect>
+        </Field>
+        {toggle("requireCustomerIdentity", "購入者にも本人確認を求める", "オンの場合、本人確認が済んでいない会員は通話・予約の申し込みができません。")}
+        {num("identityImageRetentionDays", "書類画像の保存期間", { suffix: "日", min: 0, max: 180, hint: "審査の完了後、この日数が過ぎると画像を自動的に削除します" })}
       </Section>
 
       <Section title="運用">

@@ -24,7 +24,7 @@ import { Field, FormError, describedBy } from "@/components/forms/field";
 import { UserAvatar } from "@/components/common/user-avatar";
 import { api, errorMessage } from "@/lib/api-client";
 import { profileSchema, type ActionResult } from "@/lib/schemas";
-import { changePasswordAction, deleteAccountAction, updateProfileAction } from "./actions";
+import { changePasswordAction, deleteAccountAction, submitAppealAction, updateProfileAction } from "./actions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RHF's setError is keyed by the form's own field union
 function applyServerErrors(res: ActionResult, setError: (name: any, e: { message: string }) => void) {
@@ -187,6 +187,44 @@ export function BlockList({ items }: { items: { blocked_id: string; nickname: st
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Contest the latest moderation action (the only form a suspended member can still send). */
+export function AppealForm() {
+  const router = useRouter();
+  const [body, setBody] = useState("");
+  const [message, setMessage] = useState<string>();
+  const [pending, start] = useTransition();
+  return (
+    <form
+      className="mt-4 grid gap-3"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          setMessage(undefined);
+          const res = await submitAppealAction({ body });
+          if (!res.ok) {
+            setMessage(res.fieldErrors?.body ?? res.message);
+            return;
+          }
+          toast.success("異議申し立てを受け付けました");
+          setBody("");
+          router.refresh();
+        });
+      }}
+    >
+      <Field id="appeal" label="異議申し立て" hint="措置の内容に誤りがあると思われる場合は、その理由を具体的にお書きください" error={message}>
+        <Textarea id="appeal" rows={4} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} aria-invalid={!!message} aria-describedby={describedBy("appeal", message, true)} />
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" variant="outline" className="rounded-full px-6" disabled={pending || body.trim().length < 10}>
+          {pending && <Loader2 className="animate-spin" aria-hidden />}
+          異議申し立てを送信
+        </Button>
+      </div>
+    </form>
   );
 }
 

@@ -11,7 +11,8 @@ import { listAppeals, listReportsAdmin } from "@/server/services/admin";
 import { MODERATION_LABELS, REPORT_CATEGORIES, type ModerationAction } from "@/server/services/reports";
 import { dateTimeJa } from "@/lib/format";
 import { ModerationDialog } from "../users/user-actions";
-import { AppealButtons, HideReviewButton, ReportStatusDialog } from "./report-actions";
+import { listHiddenReviews } from "@/server/services/reviews";
+import { AppealButtons, HideReviewButton, ReportStatusDialog, RestoreReviewButton } from "./report-actions";
 
 export const metadata: Metadata = { title: "通報・異議申し立て" };
 
@@ -22,7 +23,7 @@ const MOD_ACTIONS: ModerationAction[] = ["warning", "suspend", "ban"];
 export default async function AdminReportsPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePageStaff("/admin/reports");
   const sp = await searchParams;
-  const tab = enumParam(sp.tab, ["reports", "appeals"] as const) ?? "reports";
+  const tab = enumParam(sp.tab, ["reports", "appeals", "reviews"] as const) ?? "reports";
 
   return (
     <>
@@ -32,9 +33,10 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
         items={[
           { label: "通報", href: "/admin/reports", active: tab === "reports" },
           { label: "異議申し立て", href: "/admin/reports?tab=appeals", active: tab === "appeals" },
+          { label: "非公開レビュー", href: "/admin/reports?tab=reviews", active: tab === "reviews" },
         ]}
       />
-      {tab === "reports" ? <ReportsView status={enumParam(sp.status, STATUS_FILTERS) ?? "open"} /> : <AppealsView />}
+      {tab === "reports" ? <ReportsView status={enumParam(sp.status, STATUS_FILTERS) ?? "open"} /> : tab === "appeals" ? <AppealsView /> : <HiddenReviewsView />}
     </>
   );
 }
@@ -74,7 +76,11 @@ async function ReportsView({ status }: { status: (typeof STATUS_FILTERS)[number]
                     </Link>
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {r.call_session_id && <>通話ID: {r.call_session_id} </>}
+                    {r.call_session_id && (
+                      <Link href={`/admin/calls/${r.call_session_id}`} className="mr-2 text-primary hover:underline">
+                        通話の記録を確認
+                      </Link>
+                    )}
                     {r.review_id && <>レビューID: {r.review_id}</>}
                   </p>
                 </div>
@@ -111,6 +117,38 @@ async function ReportsView({ status }: { status: (typeof STATUS_FILTERS)[number]
         </div>
       )}
     </>
+  );
+}
+
+async function HiddenReviewsView() {
+  const rows = await listHiddenReviews();
+  if (rows.length === 0) return <EmptyState title="非公開のレビューはありません" />;
+  return (
+    <div className="grid gap-3">
+      {rows.map((r) => (
+        <AdminCard key={r.id}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 text-sm">
+              <p>
+                <span className="font-bold">評価 {r.rating} / 5</span>
+                <span className="ml-2 text-xs text-muted-foreground">投稿 {dateTimeJa(r.created_at)}・非公開 {dateTimeJa(r.updated_at)}</span>
+              </p>
+              <p className="mt-0.5">
+                <Link href={`/admin/users/${r.customer_id}`} className="text-primary hover:underline">
+                  {r.nickname}
+                </Link>
+                <span className="mx-1 text-muted-foreground">→</span>
+                <Link href={`/creators/${r.creator_slug}`} target="_blank" rel="noopener" className="text-primary hover:underline">
+                  {r.creator_name}
+                </Link>
+              </p>
+            </div>
+            <RestoreReviewButton reviewId={r.id} />
+          </div>
+          {r.body && <p className="mt-3 rounded-xl bg-secondary p-3 text-sm whitespace-pre-wrap">{r.body}</p>}
+        </AdminCard>
+      ))}
+    </div>
   );
 }
 

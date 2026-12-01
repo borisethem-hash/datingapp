@@ -15,11 +15,19 @@ function origin(url: string | undefined): string | null {
   }
 }
 
+/**
+ * Reads a variable when the request is handled. A literal `process.env.NEXT_PUBLIC_*` is inlined at
+ * build time, so keys added to .env.local after `next build` would never reach the CSP.
+ */
+function runtimeEnv(name: string): string | undefined {
+  return process.env[name] || undefined;
+}
+
 function buildCsp(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
-  const supabase = origin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const supabase = origin(runtimeEnv("NEXT_PUBLIC_SUPABASE_URL"));
   const supabaseWs = supabase ? supabase.replace(/^https:/, "wss:") : null;
-  const livekit = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? null;
+  const livekit = runtimeEnv("NEXT_PUBLIC_LIVEKIT_URL") ?? null;
   const livekitHttp = livekit ? livekit.replace(/^wss:/, "https:").replace(/^ws:/, "http:") : null;
   const connect = ["'self'", "https://api.stripe.com", "https://*.stripe.com", "https://*.ingest.sentry.io", "https://*.ingest.us.sentry.io"];
   if (supabase) connect.push(supabase, supabaseWs!);

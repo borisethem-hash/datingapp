@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BadgeCheck, Phone } from "lucide-react";
 import type { CreatorCard as CreatorCardData } from "@/server/services/creators";
-import { PresenceBadge } from "./presence-badge";
+import { LivePresenceBadge } from "./live-presence";
 import { RatingInline } from "./rating";
 import { FavoriteButton } from "./favorite-button";
 import { perMinute } from "@/lib/format";
@@ -17,7 +17,7 @@ export function CreatorCard({ c, compact = false }: { c: CreatorCardData; compac
         ) : (
           <div className="grid size-full place-items-center text-4xl font-bold text-muted-foreground">{c.displayName.slice(0, 1)}</div>
         )}
-        <PresenceBadge presence={c.presence} solid className="absolute top-2 left-2" />
+        <LivePresenceBadge creatorId={c.id} initial={c.presence} solid className="absolute top-2 left-2" />
         <FavoriteButton creatorId={c.id} initial={c.isFavorite} className="absolute top-2 right-2 z-10" />
         {c.isDemo && <span className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">DEMO</span>}
       </div>

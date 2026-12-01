@@ -19,8 +19,13 @@ export const NOTIFICATION_TYPES = {
   verification_result: { label: "本人確認結果", email: true, push: true },
   payout: { label: "報酬支払い", email: true, push: false },
   announcement: { label: "運営からのお知らせ", email: false, push: false },
+  report_result: { label: "通報への対応結果", email: false, push: false },
   moderation: { label: "アカウントに関する連絡", email: true, push: false },
+  staff_alert: { label: "運営向けアラート", email: true, push: true },
 } as const;
+
+/** Shown in the settings only to members of the operating team. */
+export const STAFF_NOTIFICATION_TYPES: readonly string[] = ["staff_alert"];
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
 export type NotificationPrefs = Partial<Record<NotificationType, { email?: boolean; push?: boolean }>>;
@@ -75,6 +80,21 @@ export async function notify(input: NotifyInput): Promise<void> {
     );
   }
   await Promise.all(tasks);
+}
+
+/** Alerts the operators (new reports, documents to review, failed captures…). Never throws. */
+export async function notifyStaff(input: { title: string; body?: string; link: string; adminOnly?: boolean }): Promise<void> {
+  try {
+    const db = await getDb();
+    const staff = await db.query<{ user_id: string }>(
+      `select distinct r.user_id from public.user_roles r join public.profiles p on p.id = r.user_id and p.status = 'active'
+       where r.role = 'admin' or (r.role = 'moderator' and not $1::boolean) limit 50`,
+      [input.adminOnly ?? false],
+    );
+    await Promise.all(staff.map((s) => notify({ userId: s.user_id, type: "staff_alert", title: input.title, body: input.body, link: input.link })));
+  } catch (e) {
+    console.error("[notifications] staff alert failed", e instanceof Error ? e.message : "unknown");
+  }
 }
 
 export async function listNotifications(userId: string, limit = 50) {

@@ -1,12 +1,25 @@
 import { z } from "zod";
 import { apiRoute } from "@/server/http/route";
 import { Errors } from "@/server/errors";
-import { getPresence, heartbeat, setPresence } from "@/server/services/presence";
+import { getPresence, getPresenceMany, heartbeat, setPresence } from "@/server/services/presence";
 
-/** Public: current availability of one creator (used by the profile page CTA). */
+const readSchema = z
+  .object({
+    creatorId: z.uuid().optional(),
+    /** Comma-separated ids: every card on a list page is refreshed with one request. */
+    ids: z
+      .string()
+      .max(60 * 37)
+      .transform((v) => v.split(",").filter(Boolean))
+      .pipe(z.array(z.uuid()).max(60))
+      .optional(),
+  })
+  .refine((v) => v.creatorId || v.ids, { message: "対象を指定してください" });
+
+/** Public: current availability of one creator (profile page) or of several (cards on list pages). */
 export const GET = apiRoute(
-  { auth: "none", body: z.object({ creatorId: z.uuid() }), rateLimit: { name: "presence-read", limit: 120, windowSeconds: 60 } },
-  async ({ body }) => ({ presence: await getPresence(body.creatorId) }),
+  { auth: "none", body: readSchema, rateLimit: { name: "presence-read", limit: 120, windowSeconds: 60 } },
+  async ({ body }) => (body.creatorId ? { presence: await getPresence(body.creatorId) } : { presences: await getPresenceMany(body.ids ?? []) }),
 );
 
 const schema = z.object({ action: z.enum(["online", "offline", "away", "heartbeat"]) });

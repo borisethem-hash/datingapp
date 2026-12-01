@@ -52,3 +52,13 @@ alter table public.demo_outbox enable row level security;
 alter table public.demo_meta enable row level security;
 alter table public.demo_sessions enable row level security;
 alter table public.demo_password_resets enable row level security;
+
+-- Identity documents in demo mode (kept apart from demo_media, which is served publicly).
+create table if not exists public.demo_private_media (
+  id           uuid primary key default gen_random_uuid(),
+  content_type text not null,
+  data         bytea not null,
+  created_at   timestamptz not null default now()
+);
+alter table public.demo_private_media enable row level security;
+revoke all on public.demo_private_media from anon, authenticated;

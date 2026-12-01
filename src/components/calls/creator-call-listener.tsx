@@ -21,6 +21,8 @@ interface Incoming {
   nickname: string;
   avatarUrl: string | null;
   isReservation: boolean;
+  previousCalls: number;
+  verified: boolean;
 }
 
 const HEARTBEAT_MS = 25_000;
@@ -52,10 +54,13 @@ export function CreatorCallListener() {
   }, []);
 
   useEffect(() => {
-    void poll();
     const active = presence === "online" || presence === "away" || presence === "busy";
+    const first = setTimeout(() => void poll(), 0);
     const t = setInterval(() => void poll(), active ? 3000 : 15000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, [poll, presence]);
 
   // Heartbeat keeps the creator "online"; missing heartbeats flip them offline server-side (~75 s).
@@ -126,6 +131,10 @@ export function CreatorCallListener() {
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {perMinute(incoming.pricePerMinute)}・最大{incoming.maxMinutes}分
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {incoming.previousCalls > 0 ? `これまでの通話 ${incoming.previousCalls}回` : "はじめての方"}
+          {incoming.verified && "・本人確認済み"}
         </p>
         <p className="mt-3 text-sm tabular" aria-live="polite">
           あと <strong>{remaining}</strong> 秒で自動的に不在着信になります

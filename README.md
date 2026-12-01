@@ -2,9 +2,9 @@
 
 ブラウザだけで「話したい人」と1分単位で音声通話できるサービス（Next.js 16 + Supabase）。
 
-- 会員：出品者をさがす・通話（LiveKit）・予約・決済（Stripe）・レビュー・通報/ブロック
-- 出品者：プロフィール/写真・受付状況・スケジュール・本人確認（Stripe Connect）・売上
-- 運営：KPI・出品者審査・ユーザー/通報対応・返金・各種設定（MFA 必須）
+- 会員：出品者をさがす・通話（LiveKit）・予約・決済（Stripe、カードの保存/削除）・レビュー・本人確認・通報/ブロック・異議申し立て
+- 出品者：プロフィール/写真・受付状況・スケジュール・本人確認書類の提出・受取口座（Stripe Connect）・売上・出金
+- 運営：KPI・対応が必要な項目・本人確認の審査・出品者審査・ユーザー/通報対応・通話の詳細と強制終了・返金/チャージバック・出金・各種設定（MFA 必須）
 
 ## セットアップ
 
@@ -28,7 +28,7 @@ npm run build && npm start    # http://localhost:3000
 | `DEMO_MODE` | `false` で Supabase を使用。`true` で架空データの組み込み DB（PGlite）デモ |
 | `AUTH_REQUIRE_EMAIL_CONFIRMATION` | 未設定/`false`（テスト期間中）：登録時に確認メールを送らず、確認済みのアカウントを作成してログイン画面へ移動。`true`：確認メールのリンクを開くまでログイン不可 |
 
-Stripe / LiveKit / Resend のキーが未設定の場合、決済・通話・独自メール送信は「未設定」として安全に無効化されます。
+Stripe / LiveKit / Resend のキーが未設定の場合、決済・通話・独自メール送信は「未設定」として安全に無効化されます（有効化の手順は下記「通話・決済・報酬・本人確認を有効にする」）。
 
 ### 最初の管理者
 
@@ -54,12 +54,58 @@ npm run user:role -- you@example.com admin
    どちらも `/auth/confirm`（token hash 方式）を使うため、登録時と別の端末・ブラウザでメールを開いても確認できます。
 4. **Authentication → Providers → Google**（任意）：有効にするとログイン/登録画面に Google ボタンが自動で表示されます。
 
+## 通話・決済・報酬・本人確認を有効にする（Stripe / LiveKit）
+
+音声通話は LiveKit、カード決済・報酬の送金・出品者の本人確認は Stripe（Connect）で動作します。キーが未設定の間、これらは「未設定」と表示され、申し込みは 503 で安全に止まります。
+
+**Stripe（テストモードのキーで可）**
+
+- `.env.local`：`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` / `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_CONNECT_WEBHOOK_SECRET`（4つとも必須）
+- Connect：日本・Express アカウントで有効化（手数料と損失はプラットフォーム負担）
+- Webhook（URL はどちらも `<APP_URL>/api/webhooks/stripe`）
+  - 「あなたのアカウント」：`payment_intent.amount_capturable_updated` / `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.canceled` / `refund.created` / `refund.updated` / `refund.failed` / `charge.dispute.created` / `charge.dispute.updated` / `charge.dispute.closed` → 署名シークレットを `STRIPE_WEBHOOK_SECRET`
+  - 「連結アカウント」：`account.updated` / `payout.paid` / `payout.failed` / `payout.canceled` → 署名シークレットを `STRIPE_CONNECT_WEBHOOK_SECRET`
+- ローカル確認：`stripe listen --forward-to localhost:3000/api/webhooks/stripe --forward-connect-to localhost:3000/api/webhooks/stripe`（表示されるシークレットを両方の変数に設定）
+
+**LiveKit Cloud**
+
+- `.env.local`：`NEXT_PUBLIC_LIVEKIT_URL`（`wss://<project>.livekit.cloud`）/ `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`
+- Webhook：`<APP_URL>/api/webhooks/livekit`（公開 URL が必要。ローカルはトンネルを使用）
+
+自前のサーバーで動かす場合は、オープンソースの LiveKit サーバーも利用できます（ローカル確認は `livekit-server --dev` を起動し、`NEXT_PUBLIC_LIVEKIT_URL=ws://localhost:7880` / `LIVEKIT_API_KEY=devkey` / `LIVEKIT_API_SECRET=secret`）。
+
+**定期実行**
+
+通話のタイムアウト、決済の再試行、予約のリマインダー、報酬の確定・出金、本人確認画像の削除などは、`next start` のサーバー内で自動的に実行されます（整合処理は毎分、出金は12時間ごと。外部の cron は不要）。複数台で動かしても、データベースの排他制御により重複して実行されることはありません。実行状況は管理画面の「定期ジョブ」で確認できます。
+
+Vercel などのサーバーレス環境では自動実行されないため、次の URL を `Authorization: Bearer <CRON_SECRET>` 付きで定期的に呼び出してください。
+
+- `/api/jobs/reconcile`：毎分
+- `/api/jobs/payouts`：1日1回以上
+
+キーを設定したらサーバーを再起動してください（接続状況は管理画面のダッシュボードに表示されます）。
+
+## 本人確認
+
+管理画面の「サービス設定 → 本人確認」で方法を選べます。
+
+| 方法 | 内容 |
+| --- | --- |
+| 本人確認書類を運営が審査する（既定） | 会員が書類と顔写真を提出し、運営が「本人確認」画面で承認・否認します。Stripe は報酬の受取口座の登録にのみ使います |
+| Stripe の本人確認のみ | Stripe Connect の手続きの結果を本人確認として扱います |
+| 書類の審査と Stripe の両方 | 両方が完了した出品者のみ受付できます |
+
+- 画像は非公開の Storage バケット（`identity-documents`）に保存され、閲覧できるのは MFA でログインした運営スタッフのみです（閲覧はすべて監査ログに記録）。
+- 審査の完了後、設定した日数（既定7日）で自動的に削除されます。退会時は直ちに削除されます。
+- マイナンバーカードの裏面は受け付けません。
+- 「購入者にも本人確認を求める」をオンにすると、未確認の会員は通話・予約の申し込みができなくなります。
+
 ## データベース
 
 - マイグレーション：`supabase/migrations/`（適用履歴は `supabase_migrations.schema_migrations`。Supabase CLI と互換）
 - 状態確認：`npm run db:status`
 - 書き込みはすべてサーバー経由（RLS は「読み取りのみ許可」、anon/authenticated の書き込み権限は剥奪済み）
-- Storage：`avatars`（アイコン, 2MB）・`creator-images`（出品者写真, 5MB）。アップロード画像はサーバーで検証・WebP 再エンコードし、EXIF（位置情報など）を削除してから保存します。
+- Storage：`avatars`（アイコン, 2MB）・`creator-images`（出品者写真, 5MB）・`identity-documents`（本人確認書類, 非公開）。アップロード画像はサーバーで検証・WebP 再エンコードし、EXIF（位置情報など）を削除してから保存します。
 
 ## 開発
 

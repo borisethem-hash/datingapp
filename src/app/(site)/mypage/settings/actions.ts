@@ -8,6 +8,7 @@ import { Errors } from "@/server/errors";
 import { requireApiPermission, requireApiUser } from "@/server/auth/session";
 import { runAction } from "@/server/http/action";
 import { rateLimit } from "@/server/services/rate-limit";
+import { createAppeal } from "@/server/services/reports";
 import { deleteAccount, updateProfile } from "@/server/services/users";
 import { profileSchema, zodFieldErrors, type ActionResult } from "@/lib/schemas";
 
@@ -21,6 +22,18 @@ export async function updateProfileAction(input: unknown): Promise<ActionResult>
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;
+}
+
+/** Suspended members keep access to this action: it is their way to contest the suspension. */
+export async function submitAppealAction(input: unknown): Promise<ActionResult> {
+  const parsed = z.object({ body: z.string().trim().min(10, "10文字以上で入力してください").max(2000, "2000文字以内で入力してください") }).safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: zodFieldErrors(parsed.error), message: "入力内容を確認してください" };
+  return runAction(async () => {
+    const user = await requireApiUser();
+    await rateLimit(`appeal:${user.id}`, 3, 86400);
+    await createAppeal(user, parsed.data.body);
+    revalidatePath("/mypage/settings");
+  });
 }
 
 const passwordSchema = z

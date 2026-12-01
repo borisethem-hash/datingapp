@@ -48,6 +48,37 @@ const VERIFICATION: Record<string, LabelTone> = {
 };
 export const verificationStatus = (s: string | null | undefined) => lookup(VERIFICATION, s);
 
+const IDENTITY: Record<string, LabelTone> = {
+  submitted: { label: "確認待ち", tone: "warning" },
+  approved: { label: "承認", tone: "success" },
+  rejected: { label: "否認", tone: "danger" },
+  withdrawn: { label: "取り下げ", tone: "default" },
+};
+export const identityStatus = (s: string | null | undefined) => lookup(IDENTITY, s);
+
+const DISPUTE: Record<string, LabelTone> = {
+  warning_needs_response: { label: "照会（要回答）", tone: "warning" },
+  warning_under_review: { label: "照会（確認中）", tone: "warning" },
+  warning_closed: { label: "照会（終了）", tone: "default" },
+  needs_response: { label: "要回答", tone: "danger" },
+  under_review: { label: "審査中", tone: "warning" },
+  won: { label: "勝訴", tone: "success" },
+  lost: { label: "敗訴", tone: "default" },
+};
+export const disputeStatus = (s: string | null | undefined) => lookup(DISPUTE, s);
+
+export const CALL_EVENT_LABELS: Record<string, string> = {
+  requested: "通話の申し込み",
+  status_changed: "状態の変更",
+  token_issued: "参加トークンの発行",
+  participant_joined: "入室",
+  participant_left: "退室",
+  track_published: "音声オン",
+  track_unpublished: "音声オフ",
+  call_ended: "通話終了",
+  room_finished: "ルーム終了",
+};
+
 const PROFILE_REVIEW: Record<string, LabelTone> = {
   pending: { label: "未審査", tone: "warning" },
   approved: { label: "承認", tone: "success" },
@@ -231,4 +262,17 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "export.csv": "CSV出力",
   "payment.refund": "返金",
   "payouts.run_manual": "出金ジョブ手動実行",
+  "payout.resolve.paid": "出金を着金済みに確定",
+  "payout.resolve.failed": "出金を未送金に確定",
+  "jobs.run_manual": "整合ジョブ手動実行",
+  "identity.view": "本人確認書類の閲覧",
+  "identity.approved": "本人確認の承認",
+  "identity.rejected": "本人確認の否認",
+  "identity.revoke": "本人確認の取り消し",
+  "call.terminate": "通話の強制終了",
+  "reservation.cancel": "予約のキャンセル",
+  "creator.invite.revoke": "出品者招待の取り消し",
+  "announcement.update": "お知らせ編集",
+  "announcement.publish": "お知らせ公開",
+  "announcement.delete": "お知らせ削除",
 };

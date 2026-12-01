@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRealDate } from "@/domain/identity";
 
 /** Validation schemas shared by client forms (React Hook Form) and server actions. */
 
@@ -9,7 +10,7 @@ const password = z
   .regex(/[A-Za-z]/, "英字を1文字以上含めてください")
   .regex(/[0-9]/, "数字を1文字以上含めてください");
 
-const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "生年月日を入力してください");
+const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "生年月日を入力してください").refine(isRealDate, "生年月日を正しく入力してください");
 
 export const loginSchema = z.object({
   email: z.email("メールアドレスの形式が正しくありません").max(254),
@@ -17,10 +18,11 @@ export const loginSchema = z.object({
   next: z.string().max(300).optional(),
 });
 
-export const registerSchema = z.object({
+const registerFields = z.object({
   nickname: z.string().trim().min(1, "ニックネームを入力してください").max(30, "30文字以内で入力してください"),
   email: z.email("メールアドレスの形式が正しくありません").max(254),
   password,
+  passwordConfirm: z.string().min(1, "確認のため、もう一度入力してください").max(72),
   dateOfBirth: dob,
   agreeTerms: z.literal(true, { error: "利用規約への同意が必要です" }),
   agreePrivacy: z.literal(true, { error: "プライバシーポリシーへの同意が必要です" }),
@@ -29,8 +31,14 @@ export const registerSchema = z.object({
   next: z.string().max(300).optional(),
 });
 
-export const onboardingSchema = registerSchema.pick({ dateOfBirth: true, agreeTerms: true, agreePrivacy: true, confirmAdult: true }).extend({
+export const registerSchema = registerFields.refine((v) => v.password === v.passwordConfirm, {
+  path: ["passwordConfirm"],
+  message: "パスワードが一致しません",
+});
+
+export const onboardingSchema = registerFields.pick({ dateOfBirth: true, agreeTerms: true, agreePrivacy: true, confirmAdult: true }).extend({
   nickname: z.string().trim().min(1, "ニックネームを入力してください").max(30),
+  next: z.string().max(300).optional(),
 });
 
 export const forgotSchema = z.object({ email: z.email("メールアドレスの形式が正しくありません").max(254) });

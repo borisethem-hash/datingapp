@@ -166,6 +166,12 @@ export async function seedDemoData(db: Db): Promise<void> {
         [creatorId, userId],
       );
       await q.query(
+        `insert into public.identity_verifications (user_id, status, document_type, date_of_birth, reviewed_at, images_purged_at)
+         values ($1, 'approved', 'external', '1995-04-01', now(), now())`,
+        [userId],
+      );
+      await q.query("update public.profiles set identity_verified_at = now() where id = $1", [userId]);
+      await q.query(
         `insert into public.connected_accounts (creator_id, provider, mode, provider_account_id, charges_enabled, payouts_enabled, details_submitted)
          values ($1, 'demo', 'demo', $2, true, true, true)`,
         [creatorId, `demo_acct_${c.slug}`],

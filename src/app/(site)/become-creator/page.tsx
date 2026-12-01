@@ -57,21 +57,21 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
     {
       icon: Wallet,
       title: "料金は自分で決められる",
-      body: `1分あたり${settings.minPricePerMinute.toLocaleString("ja-JP")}〜${settings.maxPricePerMinute.toLocaleString("ja-JP")}円の範囲で自由に設定できます。`,
+      body: `${settings.minPricePerMinute.toLocaleString("ja-JP")}〜${settings.maxPricePerMinute.toLocaleString("ja-JP")}円/分`,
     },
-    { icon: CalendarClock, title: "好きな時間に受付", body: "「受付中」にした時間だけ着信が届きます。曜日ごとの予約受付時間も設定できます。" },
-    { icon: Globe, title: "あなた専用のページ", body: "SNSやYouTubeのプロフィールに載せられる専用URLで、ファンを直接招待できます。" },
-    { icon: LockKeyhole, title: "個人情報は非公開", body: "電話番号や本名、メールアドレスが相手に表示されることはありません。" },
-    { icon: ShieldCheck, title: "ブロック・通報で安心", body: "迷惑な相手はワンタップでブロック。運営が通報内容を確認して対応します。" },
-    { icon: Mic, title: "ブラウザだけで通話", body: "アプリのインストールは不要。スマートフォンのブラウザから着信に応答できます。" },
+    { icon: CalendarClock, title: "好きな時間に受付", body: "" },
+    { icon: Globe, title: "あなた専用のページ", body: "" },
+    { icon: LockKeyhole, title: "個人情報は非公開", body: "" },
+    { icon: ShieldCheck, title: "ブロック・通報", body: "" },
+    { icon: Mic, title: "ブラウザだけで通話", body: "" },
   ];
 
   const steps = [
-    { title: "出品者登録", body: "表示名とプロフィールURLを決めて登録します（このページ）。" },
-    { title: "プロフィール作成", body: "写真・自己紹介・カテゴリー・料金を設定します。" },
-    { title: "本人確認", body: "決済代行会社（Stripe）で本人確認と報酬の受取口座を登録します。" },
-    { title: "運営の審査", body: settings.requireCreatorReview ? "プロフィール内容を運営が確認します。" : "プロフィールを申請すると自動で公開準備が整います。" },
-    { title: "受付開始", body: "ダッシュボードで「受付中」にすると、着信を受けられます。" },
+    { title: "出品者登録" },
+    { title: "プロフィール作成" },
+    { title: "本人確認" },
+    { title: settings.requireCreatorReview ? "運営の審査" : "公開申請" },
+    { title: "受付開始" },
   ];
 
   return (
@@ -193,14 +193,16 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
           <h2 id="benefits-title" className="mb-4 text-lg font-bold">
             出品者になるメリット
           </h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {benefits.map(({ icon: Icon, title, body }) => (
-              <li key={title} className="rounded-2xl border border-border/80 bg-white p-5 shadow-card">
-                <span className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-primary">
-                  <Icon className="size-6" aria-hidden />
+              <li key={title} className="flex items-start gap-3 rounded-2xl border border-border/80 bg-white p-4 shadow-card">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-primary">
+                  <Icon className="size-5" aria-hidden />
                 </span>
-                <p className="mt-3 font-heading text-base font-bold">{title}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold [word-break:auto-phrase]">{title}</p>
+                  {body && <p className="mt-0.5 text-xs text-muted-foreground">{body}</p>}
+                </div>
               </li>
             ))}
           </ul>
@@ -213,7 +215,7 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
           <p className="mt-2 text-sm text-muted-foreground">
             通話料金から運営手数料（{pct(settings.feeRateBps)}）
             {settings.paymentFeeBearer === "creator" && `と決済手数料（${pct(settings.paymentFeeRateBps)}）`}
-            を差し引いた金額があなたの報酬になります。課金は双方の音声がつながってから始まり、1分未満は切り上げて計算されます。
+            を差し引いた金額が報酬です。
           </p>
           <div className="mt-4 rounded-2xl bg-highlight-soft p-4">
             <p className="text-sm font-bold">
@@ -241,9 +243,9 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
             </dl>
           </div>
           <ul className="mt-4 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-            <li>報酬は通話から{settings.payoutHoldDays}日間の確定期間を経て出金可能になります（返金・不正利用への備え）。</li>
-            <li>出金可能額が{yen(settings.minPayoutAmount)}以上になると、登録した口座へ自動で振り込まれます。</li>
-            <li>報酬の受け取りと本人確認は、決済代行会社 Stripe を通じて行います。</li>
+            <li>通話から{settings.payoutHoldDays}日後に出金可能</li>
+            <li>{yen(settings.minPayoutAmount)}以上で登録口座へ自動振込</li>
+            <li>報酬は Stripe 経由でお振り込み</li>
           </ul>
         </section>
 
@@ -261,7 +263,6 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
                   <span className="sr-only">ステップ{i + 1}：</span>
                   {s.title}
                 </p>
-                <p className="mt-1 text-xs text-muted-foreground">{s.body}</p>
               </li>
             ))}
           </ol>

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageTitle } from "@/components/common/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AdminCard, EmptyRow, FilterLinks, Pill, buildHref, enumParam, type SearchParams } from "@/components/admin/ui";
-import { PAYMENT_STATUS_KEYS, paymentMode, paymentStatus, refundStatus } from "@/components/admin/labels";
+import { PAYMENT_STATUS_KEYS, disputeStatus, paymentMode, paymentStatus, refundStatus } from "@/components/admin/labels";
 import { requirePageStaff } from "@/server/auth/session";
-import { listPaymentsAdmin, listRefundsAdmin } from "@/server/services/admin";
+import { listDisputesAdmin, listPaymentsAdmin, listRefundsAdmin } from "@/server/services/admin";
 import { dateTimeJa, yen } from "@/lib/format";
 import { RefundDialog } from "./refund-dialog";
 
@@ -15,7 +16,7 @@ const QUICK = ["captured", "authorized", "partially_refunded", "refunded", "fail
 export default async function AdminPaymentsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requirePageStaff("/admin/payments", { adminOnly: true });
   const sp = await searchParams;
-  const tab = enumParam(sp.tab, ["payments", "refunds"] as const) ?? "payments";
+  const tab = enumParam(sp.tab, ["payments", "refunds", "disputes"] as const) ?? "payments";
   const canRefund = user.roles.includes("admin");
 
   return (
@@ -26,9 +27,10 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
         items={[
           { label: "決済", href: "/admin/payments", active: tab === "payments" },
           { label: "返金履歴", href: "/admin/payments?tab=refunds", active: tab === "refunds" },
+          { label: "チャージバック", href: "/admin/payments?tab=disputes", active: tab === "disputes" },
         ]}
       />
-      {tab === "payments" ? <PaymentsView status={enumParam(sp.status, PAYMENT_STATUS_KEYS)} canRefund={canRefund} /> : <RefundsView />}
+      {tab === "payments" ? <PaymentsView status={enumParam(sp.status, PAYMENT_STATUS_KEYS)} canRefund={canRefund} /> : tab === "refunds" ? <RefundsView /> : <DisputesView />}
     </>
   );
 }
@@ -103,6 +105,55 @@ async function PaymentsView({ status, canRefund }: { status: string | undefined;
         </Table>
       </AdminCard>
     </>
+  );
+}
+
+async function DisputesView() {
+  const rows = await listDisputesAdmin();
+  return (
+    <AdminCard title="チャージバック（支払いの異議申し立て）" description="証拠の提出は Stripe の管理画面で行います。勝訴した場合、出品者の報酬は自動で復元されます。" flush>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-5">日時</TableHead>
+            <TableHead>状態</TableHead>
+            <TableHead>出品者</TableHead>
+            <TableHead>購入者</TableHead>
+            <TableHead className="text-right">金額</TableHead>
+            <TableHead className="text-right">報酬の保留額</TableHead>
+            <TableHead>理由</TableHead>
+            <TableHead>回答期限</TableHead>
+            <TableHead>モード</TableHead>
+            <TableHead className="pr-5">通話</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.length === 0 && <EmptyRow colSpan={10}>チャージバックはありません</EmptyRow>}
+          {rows.map((r) => (
+            <TableRow key={r.id}>
+              <TableCell className="pl-5 text-muted-foreground">{dateTimeJa(r.created_at)}</TableCell>
+              <TableCell>
+                <Pill value={disputeStatus(r.status)} />
+              </TableCell>
+              <TableCell>{r.creator_name}</TableCell>
+              <TableCell>{r.customer_nickname}</TableCell>
+              <TableCell className="text-right tabular">{yen(r.amount)}</TableCell>
+              <TableCell className="text-right tabular">{yen(r.creator_reversal_amount)}</TableCell>
+              <TableCell className="text-muted-foreground">{r.reason ?? "-"}</TableCell>
+              <TableCell className={r.closed_at ? "text-muted-foreground" : undefined}>{r.evidence_due_by ? dateTimeJa(r.evidence_due_by) : "-"}</TableCell>
+              <TableCell>
+                <Pill value={paymentMode(r.mode)} />
+              </TableCell>
+              <TableCell className="pr-5">
+                <Link href={`/admin/calls/${r.call_session_id}`} className="font-mono text-xs text-primary hover:underline">
+                  {r.receipt_number ?? r.call_session_id.slice(0, 8)}
+                </Link>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </AdminCard>
   );
 }
 

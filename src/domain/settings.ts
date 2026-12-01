@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IDENTITY_METHODS } from "./identity";
 
 /**
  * Platform settings editable from /admin/settings without code changes.
@@ -59,6 +60,9 @@ export const settingsSchema = z
 
     publicCreatorSignup: z.boolean(),
     requireCreatorReview: z.boolean(),
+    identityMethod: z.enum(IDENTITY_METHODS),
+    requireCustomerIdentity: z.boolean(),
+    identityImageRetentionDays: z.number().int().min(0).max(180),
     maintenanceMode: z.boolean(),
     maintenanceMessage: z.string().max(300),
     paymentsEnabled: z.boolean(),
@@ -120,6 +124,9 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
 
   publicCreatorSignup: false,
   requireCreatorReview: true,
+  identityMethod: "document",
+  requireCustomerIdentity: false,
+  identityImageRetentionDays: 7,
   maintenanceMode: false,
   maintenanceMessage: "ただいまメンテナンス中です。しばらくお待ちください。",
   paymentsEnabled: true,
@@ -189,6 +196,7 @@ export function publicSettings(s: PlatformSettings) {
     reservationFreeCancelHours: s.reservationFreeCancelHours,
     reservationDurations: s.reservationDurations,
     contactEmail: s.contactEmail,
+    requireCustomerIdentity: s.requireCustomerIdentity,
   };
 }
 export type PublicSettings = ReturnType<typeof publicSettings>;

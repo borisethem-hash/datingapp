@@ -4,12 +4,12 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { BadgeCheck, Clock, Info, MessageSquareText, Phone, Sparkles, TriangleAlert } from "lucide-react";
 import { Gallery } from "@/components/creators/gallery";
-import { PresenceBadge } from "@/components/creators/presence-badge";
 import { ProfileCta } from "@/components/creators/profile-cta";
 import { ProfileViewTracker } from "@/components/creators/profile-tracker";
 import { FavoriteButton } from "@/components/creators/favorite-button";
 import { RatingInline, Stars } from "@/components/creators/rating";
-import { ProfileSafetyBar } from "@/components/safety/safety-actions";
+import { ProfileSafetyBar, UnblockButton } from "@/components/safety/safety-actions";
+import { LivePresenceBadge, PresenceRealtime } from "@/components/creators/live-presence";
 import { ReviewReportButton } from "@/components/safety/review-report-button";
 import { EmptyState } from "@/components/common/empty-state";
 import { getCurrentUser } from "@/server/auth/session";
@@ -73,11 +73,18 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
     <div className="mx-auto max-w-6xl pb-28 md:px-4 md:py-6 md:pb-6">
       <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <ProfileViewTracker creatorId={c.id} />
+      <PresenceRealtime />
       {!c.isPublic && (
         <p className="m-4 flex items-center gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning md:mx-0">
           <Info className="size-4 shrink-0" aria-hidden />
           このページは非公開です（本人・運営のみ閲覧可能なプレビュー）。審査と本人確認の完了後に公開されます。
         </p>
+      )}
+      {c.blockedByViewer && (
+        <div className="m-4 flex flex-wrap items-center gap-3 rounded-lg bg-secondary p-3 text-sm md:mx-0">
+          <span className="min-w-0 flex-1">{c.displayName}さんをブロックしています。通話・予約はできません。</span>
+          <UnblockButton target={{ creatorId: c.id }} name={c.displayName} />
+        </div>
       )}
       <div className="grid gap-6 md:grid-cols-[minmax(0,420px)_1fr] lg:grid-cols-[420px_1fr_300px]">
         <div className="md:sticky md:top-20 md:self-start">
@@ -86,7 +93,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
             name={c.displayName}
             overlay={
               <div className="absolute top-3 left-3 flex gap-2">
-                <PresenceBadge presence={c.presence} solid />
+                <LivePresenceBadge creatorId={c.id} initial={c.presence} solid />
                 {c.isDemo && <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] leading-5 font-bold text-white">DEMO</span>}
               </div>
             }
@@ -128,7 +135,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
                 ))}
               </ul>
             )}
-            <ProfileSafetyBar creatorId={c.id} name={c.displayName} shareUrl={profileUrl} canModerate={!isOwner} />
+            <ProfileSafetyBar creatorId={c.id} name={c.displayName} shareUrl={profileUrl} canModerate={!isOwner} blocked={c.blockedByViewer} />
           </header>
 
           <section className="rounded-lg bg-brand-soft p-4" aria-labelledby="price-title">
@@ -248,7 +255,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
               price={c.pricePerMinute}
               initialPresence={c.presence}
               reservable={c.reservable}
-              purchasable={c.isPublic && settings.paymentsEnabled}
+              purchasable={c.callable && settings.paymentsEnabled && !c.blockedByViewer && !c.blockedViewer}
               isOwner={isOwner}
               maxCallMinutes={settings.maxCallMinutes}
             />

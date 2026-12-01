@@ -8,6 +8,7 @@ import { requirePageStaff } from "@/server/auth/session";
 import { listEarningsAdmin, listPayoutsAdmin } from "@/server/services/admin";
 import { getSettings } from "@/server/services/settings";
 import { dateJa, dateTimeJa, yen } from "@/lib/format";
+import { ResolvePayoutButtons } from "./resolve-payout";
 
 export const metadata: Metadata = { title: "報酬・出金" };
 
@@ -71,7 +72,9 @@ async function PayoutsView() {
               </TableCell>
               <TableCell className="text-right tabular">{yen(p.amount)}</TableCell>
               <TableCell>{p.arrival_date ? dateJa(p.arrival_date) : "-"}</TableCell>
-              <TableCell className="pr-5 font-mono text-xs text-muted-foreground">{p.provider_payout_id ?? "-"}</TableCell>
+              <TableCell className="pr-5 font-mono text-xs text-muted-foreground">
+                {p.needs_review ? <ResolvePayoutButtons payoutId={p.id} label={`${p.creator_name} さんへの${yen(p.amount)}`} /> : (p.provider_payout_id ?? "-")}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
