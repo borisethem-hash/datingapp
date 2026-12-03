@@ -8,6 +8,7 @@ import { hashIp } from "@/server/crypto";
 import { rateLimit } from "@/server/services/rate-limit";
 import { getSettings } from "@/server/services/settings";
 import { getCurrentUser, requireApiPermission, requireApiUser, type SessionUser } from "@/server/auth/session";
+import { runDueJobsAfterResponse } from "@/server/jobs-trigger";
 import type { Permission } from "@/domain/permissions";
 
 export interface RouteContext<TBody> {
@@ -77,6 +78,8 @@ export function apiRoute<TSchema extends z.ZodType | undefined = undefined>(
   handler: (ctx: RouteContext<TSchema extends z.ZodType ? z.infer<TSchema> : undefined>) => Promise<unknown>,
 ) {
   return async (req: NextRequest, routeCtx?: { params?: Promise<Record<string, string>> }) => {
+    // The cron endpoints run the jobs themselves.
+    if (!req.nextUrl.pathname.startsWith("/api/jobs/")) runDueJobsAfterResponse();
     try {
       if (opts.csrf !== false) checkSameOrigin(req);
       const ipHash = hashIp(clientIp(req));

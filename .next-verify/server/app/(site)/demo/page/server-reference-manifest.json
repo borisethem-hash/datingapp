@@ -1,0 +1,15 @@
+{
+  "node": {
+    "4038325a3a1d6ff5a026d4b93172ed266ef2955f72": {
+      "workers": {
+        "app/(site)/demo/page": {
+          "moduleId": 681936,
+          "async": false
+        }
+      },
+      "exportedName": "demoQuickLogin",
+      "filename": "src/app/(site)/(auth)/demo-actions.ts"
+    }
+  },
+  "edge": {}
+}

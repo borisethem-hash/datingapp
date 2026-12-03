@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Ban, Flag, Share2, ShieldOff } from "lucide-react";
+import { Ban, Flag, ImagePlus, Share2, ShieldOff, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, errorMessage } from "@/lib/api-client";
+import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES, prepareImage, uploadImage } from "@/lib/client-image";
 import { cn } from "@/lib/utils";
 
 export const REPORT_OPTIONS: { value: string; label: string }[] = [
@@ -22,6 +23,9 @@ export const REPORT_OPTIONS: { value: string; label: string }[] = [
   { value: "other", label: "その他" },
 ];
 
+/** Screenshots per report (kept in sync with MAX_REPORT_EVIDENCE on the server). */
+const MAX_EVIDENCE = 3;
+
 export function ReportDialog({
   open,
   onOpenChange,
@@ -33,6 +37,7 @@ export function ReportDialog({
 }) {
   const [category, setCategory] = useState("");
   const [detail, setDetail] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
@@ -43,11 +48,22 @@ export function ReportDialog({
     }
     setBusy(true);
     try {
-      await api("/api/reports", { body: { ...target, category, detail: detail || null } });
-      toast.success("通報を受け付けました。運営が内容を確認します");
+      const { id } = await api<{ id: string }>("/api/reports", { body: { ...target, category, detail: detail || null } });
+      let failed = 0;
+      for (const f of files) {
+        try {
+          const prepared = await prepareImage(f, { maxSize: 1600 });
+          await uploadImage(`/api/reports/${id}/evidence`, prepared.blob);
+        } catch {
+          failed++;
+        }
+      }
+      if (failed > 0) toast.warning(`通報を受け付けました。ただし画像${failed}枚を添付できませんでした`);
+      else toast.success("通報を受け付けました。運営が内容を確認します");
       onOpenChange(false);
       setCategory("");
       setDetail("");
+      setFiles([]);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) router.push(`/login?next=${encodeURIComponent(pathname)}`);
       else toast.error(errorMessage(e));
@@ -75,6 +91,41 @@ export function ReportDialog({
           <span className="font-bold">詳細（任意）</span>
           <Textarea value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={2000} rows={3} placeholder="いつ・どのようなことがあったか" />
         </label>
+        <div className="grid gap-1.5 text-sm">
+          <span className="font-bold">スクリーンショット（任意・{MAX_EVIDENCE}枚まで）</span>
+          {files.length > 0 && (
+            <ul className="grid gap-1">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md bg-secondary px-2.5 py-1.5 text-xs">
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <button type="button" aria-label={`${f.name} を削除`} onClick={() => setFiles((list) => list.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-foreground">
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {files.length < MAX_EVIDENCE && (
+            <label className="flex w-fit cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium hover:bg-secondary focus-within:ring-2 focus-within:ring-ring">
+              <ImagePlus className="size-3.5" aria-hidden />
+              画像を選択
+              <input
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES}
+                multiple
+                className="sr-only"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) toast.error("画像サイズは1枚8MB以下にしてください");
+                  const ok = picked.filter((f) => f.size <= MAX_IMAGE_BYTES);
+                  setFiles((list) => [...list, ...ok].slice(0, MAX_EVIDENCE));
+                }}
+              />
+            </label>
+          )}
+          <span className="text-xs text-muted-foreground">運営スタッフのみが確認し、対応完了から90日後に削除します。</span>
+        </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             キャンセル

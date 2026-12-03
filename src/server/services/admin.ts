@@ -353,8 +353,9 @@ export async function listRefundsAdmin() {
 
 export async function listReportsAdmin(status: string | undefined) {
   const db = await getDb();
-  return db.query<{ id: string; category: string; detail: string | null; status: string; created_at: Date; reporter: string; target: string; target_user_id: string; call_session_id: string | null; review_id: string | null; resolution: string | null }>(
-    `select r.id, r.category, r.detail, r.status, r.created_at, a.nickname as reporter, b.nickname as target, r.target_user_id, r.call_session_id, r.review_id, r.resolution
+  return db.query<{ id: string; category: string; detail: string | null; status: string; created_at: Date; reporter: string; target: string; target_user_id: string; call_session_id: string | null; review_id: string | null; resolution: string | null; attachments: number; attachments_purged: boolean }>(
+    `select r.id, r.category, r.detail, r.status, r.created_at, a.nickname as reporter, b.nickname as target, r.target_user_id, r.call_session_id, r.review_id, r.resolution,
+            cardinality(r.attachment_paths)::int as attachments, r.attachments_purged_at is not null as attachments_purged
      from public.reports r join public.public_profile_cards a on a.id = r.reporter_id join public.public_profile_cards b on b.id = r.target_user_id
      where ($1::text is null or r.status = $1) order by r.created_at desc limit 200`,
     [status ?? null],

@@ -9,6 +9,7 @@ import { reconcilePayouts, releaseHeldEarnings, runPayouts } from "./earnings";
 import { resolveReservations, sendReservationReminders } from "./reservations";
 import { purgeOldRateLimits } from "./rate-limit";
 import { purgeExpiredIdentityImages } from "./identity";
+import { purgeClosedReportEvidence } from "./reports";
 import { notifyStaff } from "./notifications";
 
 export type JobName = "reconcile" | "payouts";
@@ -72,6 +73,7 @@ export async function runJob(name: JobName): Promise<Record<string, unknown>> {
             reminders: sendReservationReminders,
             reservations: resolveReservations,
             identityImagesPurged: purgeExpiredIdentityImages,
+            reportEvidencePurged: purgeClosedReportEvidence,
             rateLimitRowsPurged: purgeOldRateLimits,
             oldRunsPurged: purgeOldRuns,
           }

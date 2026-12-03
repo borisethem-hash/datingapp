@@ -85,6 +85,73 @@ export async function changePasswordAction(input: unknown): Promise<ActionResult
   });
 }
 
+const emailSchema = z.object({
+  email: z.email("メールアドレスの形式が正しくありません").max(254),
+  current: z.string().min(1, "現在のパスワードを入力してください").max(72),
+});
+
+/**
+ * Changes the login e-mail address after re-entering the password. With AUTH_REQUIRE_EMAIL_CONFIRMATION
+ * on, Supabase mails a confirmation link and the address changes only once it is opened ("pending").
+ */
+export async function changeEmailAction(input: unknown): Promise<ActionResult<{ pending: boolean }>> {
+  const parsed = emailSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: zodFieldErrors(parsed.error), message: "入力内容を確認してください" };
+  const email = parsed.data.email.trim().toLowerCase();
+  const result = await runAction(async () => {
+    const user = await requireApiUser();
+    await rateLimit(`email-change:${user.id}`, 5, 3600);
+    if (!user.email) throw Errors.invalid("メールアドレスが登録されていないため変更できません");
+    if (user.email.toLowerCase() === email) throw Errors.invalid("現在と同じメールアドレスです", { fieldErrors: { email: "現在と同じメールアドレスです" } });
+    const wrong = () => Errors.invalid("現在のパスワードが正しくありません", { fieldErrors: { current: "現在のパスワードが正しくありません" } });
+    const taken = () => Errors.invalid("このメールアドレスは既に使われています", { fieldErrors: { email: "このメールアドレスは既に使われています" } });
+    const { getDb, maybeOne } = await import("@/server/db");
+    const { audit } = await import("@/server/services/audit");
+    const db = await getDb();
+
+    if (getEnv().demoMode) {
+      const { verifyPassword } = await import("@/server/crypto");
+      const row = await maybeOne<{ encrypted_password: string | null }>(db, "select encrypted_password from auth.users where id = $1", [user.id]);
+      if (!(await verifyPassword(parsed.data.current, row?.encrypted_password ?? null))) throw wrong();
+      if (await maybeOne(db, "select 1 from auth.users where lower(email) = $1 and id <> $2", [email, user.id])) throw taken();
+      await db.query("update auth.users set email = $2 where id = $1", [user.id, email]);
+      await audit(db, { actorId: user.id, action: "user.email_changed", targetType: "user", targetId: user.id });
+      return { pending: false };
+    }
+
+    const { supabaseAdmin, supabaseServer } = await import("@/server/auth/supabase");
+    const supabase = await supabaseServer();
+    // Re-authenticate first so a hijacked session alone cannot take over the account.
+    const { error: authError } = await supabase.auth.signInWithPassword({ email: user.email, password: parsed.data.current });
+    if (authError) {
+      if (authError.status === 429) throw Errors.rateLimited();
+      throw wrong();
+    }
+    const failed = (code: string | undefined) => {
+      if (code === "email_exists" || code === "user_already_exists") return taken();
+      if (code === "email_address_invalid" || code === "validation_failed") {
+        return Errors.invalid("このメールアドレスは使用できません", { fieldErrors: { email: "このメールアドレスは使用できません" } });
+      }
+      return Errors.invalid("メールアドレスを変更できませんでした。時間をおいて再度お試しください");
+    };
+    if (getEnv().requireEmailConfirmation) {
+      const { error } = await supabase.auth.updateUser(
+        { email },
+        { emailRedirectTo: `${getEnv().appUrl}/auth/confirm?next=${encodeURIComponent("/mypage/settings")}` },
+      );
+      if (error) throw failed(error.code);
+      await audit(db, { actorId: user.id, action: "user.email_change_requested", targetType: "user", targetId: user.id });
+      return { pending: true };
+    }
+    const { error } = await supabaseAdmin().auth.admin.updateUserById(user.id, { email, email_confirm: true });
+    if (error) throw failed(error.code);
+    await audit(db, { actorId: user.id, action: "user.email_changed", targetType: "user", targetId: user.id });
+    return { pending: false };
+  });
+  if (result.ok) revalidatePath("/mypage/settings");
+  return result;
+}
+
 export async function deleteAccountAction(input: unknown): Promise<ActionResult> {
   const parsed = z.object({ confirm: z.literal("退会する") }).safeParse(input);
   if (!parsed.success) return { ok: false, message: "確認のため「退会する」と入力してください" };

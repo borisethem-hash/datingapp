@@ -1,0 +1,3 @@
+module.exports=[685801,e=>e.a(async(t,a)=>{try{var c=await e.y("@electric-sql/pglite-7966c14983af6418");e.n(c),a()}catch(e){a(e)}},!0),624572,e=>e.a(async(t,a)=>{try{var c=await e.y("@electric-sql/pglite-7966c14983af6418/contrib/btree_gist");e.n(c),a()}catch(e){a(e)}},!0),902157,(e,t,a)=>{t.exports=e.x("node:fs",()=>require("node:fs"))}];
+
+//# sourceMappingURL=%5Bexternals%5D__0_bedsv7aanyf._.js.map

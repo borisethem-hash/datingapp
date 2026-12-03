@@ -1,0 +1,45 @@
+{
+  "node": {
+    "40d1f3685df2d58df711b82121cf898bbe5d615ea7": {
+      "workers": {
+        "app/(site)/admin/(console)/users/[id]/page": {
+          "moduleId": 569305,
+          "async": true
+        }
+      },
+      "exportedName": "reviewIdentityAction",
+      "filename": "src/app/(site)/admin/(console)/identity/actions.ts"
+    },
+    "407241964900b1159e825efc7972a3ac63c9458074": {
+      "workers": {
+        "app/(site)/admin/(console)/users/[id]/page": {
+          "moduleId": 569305,
+          "async": true
+        }
+      },
+      "exportedName": "revokeIdentityAction",
+      "filename": "src/app/(site)/admin/(console)/identity/actions.ts"
+    },
+    "4029a53b647a72f84a00b2c62ff4bce63158d2bb22": {
+      "workers": {
+        "app/(site)/admin/(console)/users/[id]/page": {
+          "moduleId": 569305,
+          "async": true
+        }
+      },
+      "exportedName": "moderateUserAction",
+      "filename": "src/app/(site)/admin/(console)/users/actions.ts"
+    },
+    "407afe3f5db8ccde30ff6f7334c4f26fac269026fd": {
+      "workers": {
+        "app/(site)/admin/(console)/users/[id]/page": {
+          "moduleId": 569305,
+          "async": true
+        }
+      },
+      "exportedName": "setRoleAction",
+      "filename": "src/app/(site)/admin/(console)/users/actions.ts"
+    }
+  },
+  "edge": {}
+}

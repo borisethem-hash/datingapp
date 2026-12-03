@@ -157,6 +157,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             {settings.legal.operatorName && <p className="text-xs text-muted-foreground">（{settings.serviceName} 運営）</p>}
             {settings.legal.address && <p className="text-xs">{settings.legal.address}</p>}
             {issuerEmail && <p className="text-xs">{issuerEmail}</p>}
+            {settings.legal.invoiceNumber && <p className="text-xs">登録番号：{settings.legal.invoiceNumber}</p>}
           </div>
         </div>
       </section>

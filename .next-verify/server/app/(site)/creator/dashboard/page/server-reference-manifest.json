@@ -1,0 +1,15 @@
+{
+  "node": {
+    "0040bd1965d53b4c2a7f69223da546803f0fe4535f": {
+      "workers": {
+        "app/(site)/creator/dashboard/page": {
+          "moduleId": 120162,
+          "async": true
+        }
+      },
+      "exportedName": "submitForReviewAction",
+      "filename": "src/app/(site)/creator/actions.ts"
+    }
+  },
+  "edge": {}
+}

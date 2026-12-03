@@ -2,12 +2,23 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb, maybeOne, one } from "@/server/db";
 import { runJob, ranWithin, lastJobRuns } from "@/server/services/jobs";
 import { acceptCall, demoAuthorize, endCall, getIncomingCalls, recordVoiceEvent, requestCall } from "@/server/services/calls";
-import { createAnnouncement, deleteAnnouncement, getCallDetail, getPendingWork, listAnnouncements, terminateCallByAdmin, updateAnnouncement } from "@/server/services/admin";
+import { createAnnouncement, deleteAnnouncement, getCallDetail, getPendingWork, listAnnouncements, listReportsAdmin, terminateCallByAdmin, updateAnnouncement } from "@/server/services/admin";
 import { blockUser, unblockUser } from "@/server/services/blocks";
 import { getCreatorBySlug, searchCreators } from "@/server/services/creators";
 import { getMemberProfile } from "@/server/services/members";
 import { expireStalePresence, getPresence, getPresenceMany, heartbeat, setPresence } from "@/server/services/presence";
-import { createAppeal, createReport, getOwnModeration, moderateUser, resolveAppeal, updateReport } from "@/server/services/reports";
+import {
+  addReportEvidence,
+  createAppeal,
+  createReport,
+  getOwnModeration,
+  moderateUser,
+  purgeClosedReportEvidence,
+  readReportEvidence,
+  resolveAppeal,
+  updateReport,
+} from "@/server/services/reports";
+import sharp from "sharp";
 import { cancelReservationByAdmin, createReservation, resolveReservations } from "@/server/services/reservations";
 import { listInvitations, createInvitation, revokeInvitation, applyAsCreator } from "@/server/services/verification";
 import { updateNotificationPrefs, effectivePrefs, listNotifications, markRead } from "@/server/services/notifications";
@@ -204,6 +215,39 @@ describe("ブロック", () => {
 });
 
 describe("通報・措置・異議申し立て", () => {
+  it("通報にはスクリーンショットを3枚まで添付でき、運営だけが閲覧でき、対応完了の90日後に削除される", async () => {
+    const shot = async (color: string) =>
+      new Blob([new Uint8Array(await sharp({ create: { width: 600, height: 400, channels: 3, background: color } }).png().toBuffer())], { type: "image/png" });
+    const target = await otherCustomer(3);
+    const reporter = await otherCustomer(4);
+    const id = await createReport(reporter, { targetUserId: target.id, category: "harassment", detail: "暴言" });
+    expect(await addReportEvidence(reporter, id, await shot("#ff0000"))).toBe(1);
+    expect(await addReportEvidence(reporter, id, await shot("#00ff00"))).toBe(2);
+    expect(await addReportEvidence(reporter, id, await shot("#0000ff"))).toBe(3);
+    await expect(addReportEvidence(reporter, id, await shot("#ffffff"))).rejects.toThrow("3枚まで");
+    // Only the reporter may attach, and not some text pretending to be an image.
+    await expect(addReportEvidence(target, id, await shot("#ffffff"))).rejects.toThrow("見つかりません");
+    await expect(addReportEvidence(reporter, id, new Blob(["not an image"], { type: "image/png" }))).rejects.toThrow();
+
+    const row = (await listReportsAdmin(undefined)).find((r) => r.id === id)!;
+    expect(row).toMatchObject({ attachments: 3, attachments_purged: false });
+    const image = await readReportEvidence(admin.id, id, 1, undefined);
+    expect(image.contentType).toBe("image/webp");
+    expect((await sharp(Buffer.from(image.data)).metadata()).format).toBe("webp");
+    const db = await getDb();
+    const viewed = await one<{ n: number }>(db, "select count(*)::int as n from public.audit_logs where action = 'report.evidence_viewed' and target_id = $1", [id]);
+    expect(viewed.n).toBe(1);
+
+    // Closed reports keep their screenshots for 90 days.
+    await updateReport(admin.id, id, { status: "resolved", resolution: "警告済み" });
+    expect(await purgeClosedReportEvidence()).toBe(0);
+    await expect(addReportEvidence(reporter, id, await shot("#ffffff"))).rejects.toThrow("追加できません");
+    await db.query("update public.reports set resolved_at = now() - interval '91 days' where id = $1", [id]);
+    expect(await purgeClosedReportEvidence()).toBeGreaterThanOrEqual(1);
+    expect((await listReportsAdmin(undefined)).find((r) => r.id === id)).toMatchObject({ attachments: 0, attachments_purged: true });
+    await expect(readReportEvidence(admin.id, id, 0, undefined)).rejects.toThrow("見つかりません");
+  });
+
   it("通報は運営全員に通知され、対応が完了すると通報者に知らされる", async () => {
     const id = await createReport(customer, { creatorId: creator.creatorId, category: "minor", detail: "未成年の疑い" });
     for (const email of [DEMO_ACCOUNTS.admin, DEMO_ACCOUNTS.moderator]) {

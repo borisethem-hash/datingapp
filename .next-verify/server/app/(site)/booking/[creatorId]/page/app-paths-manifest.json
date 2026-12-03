@@ -1,0 +1,3 @@
+{
+  "/(site)/booking/[creatorId]/page": "app/(site)/booking/[creatorId]/page.js"
+}

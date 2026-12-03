@@ -1,0 +1,15 @@
+{
+  "node": {
+    "40082be755cfc114ed82cf70105b812fb10fd6f1db": {
+      "workers": {
+        "app/(site)/admin/(console)/settings/page": {
+          "moduleId": 848680,
+          "async": false
+        }
+      },
+      "exportedName": "updateSettingsAction",
+      "filename": "src/app/(site)/admin/(console)/settings/actions.ts"
+    }
+  },
+  "edge": {}
+}

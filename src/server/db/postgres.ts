@@ -30,29 +30,79 @@ export const PG_TYPES = {
  * than `max` arrive on a cold pool — e.g. the parallel queries of the first page render — leaving every
  * later request in the process hanging. Re-test with a cold burst before upgrading.
  */
-export function createPostgresDb(url: string): Db {
-  const sql = postgres(url, {
-    max: Number(process.env.DATABASE_POOL_MAX ?? 5),
-    idle_timeout: 20,
-    connect_timeout: 10,
-    prepare: false,
-    types: PG_TYPES,
-    connection: { application_name: "talkroom", TimeZone: "UTC" },
-  });
+const SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
-  const run = (s: postgres.Sql<never> | postgres.TransactionSql<never>): Queryable => ({
+export class DatabaseTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`database did not answer within ${ms} ms`);
+    this.name = "DatabaseTimeoutError";
+  }
+}
+
+export interface PostgresDbOptions {
+  /**
+   * Fail a query that gets no answer for this long and replace the connection pool (0 = never).
+   * Default: 20 s on serverless hosts, off elsewhere. Override with DATABASE_QUERY_TIMEOUT_MS.
+   */
+  queryTimeoutMs?: number;
+}
+
+export function createPostgresDb(url: string, options: PostgresDbOptions = {}): Db {
+  const envTimeout = Number(process.env.DATABASE_QUERY_TIMEOUT_MS);
+  const timeoutMs = options.queryTimeoutMs ?? (Number.isFinite(envTimeout) && process.env.DATABASE_QUERY_TIMEOUT_MS ? envTimeout : SERVERLESS ? 20_000 : 0);
+
+  const open = () =>
+    postgres(url, {
+      max: Number(process.env.DATABASE_POOL_MAX ?? 5),
+      // Serverless instances are frozen between requests; short-lived connections are less likely to be
+      // silently dropped by the network while frozen.
+      idle_timeout: SERVERLESS ? 5 : 20,
+      max_lifetime: SERVERLESS ? 300 : null,
+      connect_timeout: 10,
+      prepare: false,
+      types: PG_TYPES,
+      connection: { application_name: "talkroom", TimeZone: "UTC" },
+    });
+  let sql = open();
+
+  /**
+   * A query that never answers is almost always a connection that died while the instance was frozen:
+   * without this guard the request hangs until TCP gives up minutes later, and so does every request
+   * that is handed the same connection. Fail fast and give the next request a fresh pool.
+   */
+  function guard<T>(pool: postgres.Sql<never>, work: Promise<T>, ms: number): Promise<T> {
+    if (!ms) return work;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        if (sql === (pool as unknown)) {
+          sql = open();
+          void pool.end({ timeout: 0 }).catch(() => undefined);
+          console.error(`[db] no answer from the database within ${ms} ms; connection pool replaced`);
+        }
+        reject(new DatabaseTimeoutError(ms));
+      }, ms);
+    });
+    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  const run = (pool: postgres.Sql<never>, s: postgres.Sql<never> | postgres.TransactionSql<never>): Queryable => ({
     async query<T>(text: string, params: SqlParam[] = []): Promise<T[]> {
-      const rows = await s.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
+      const rows = await guard(pool, s.unsafe(text, params as postgres.ParameterOrJSON<never>[]), timeoutMs);
       return rows as unknown as T[];
     },
   });
 
-  const base = run(sql as unknown as postgres.Sql<never>);
   return {
     kind: "postgres",
-    query: base.query,
+    query<T = Record<string, unknown>>(text: string, params?: SqlParam[]): Promise<T[]> {
+      const pool = sql as unknown as postgres.Sql<never>;
+      return run(pool, pool).query<T>(text, params);
+    },
     async tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
-      const result = await sql.begin(async (t) => fn(run(t as unknown as postgres.TransactionSql<never>)));
+      const pool = sql as unknown as postgres.Sql<never>;
+      // Every statement is guarded; the whole transaction (BEGIN / COMMIT included) gets more room.
+      const result = await guard(pool, pool.begin(async (t) => fn(run(pool, t as unknown as postgres.TransactionSql<never>))), timeoutMs * 3);
       return result as T;
     },
   };

@@ -24,7 +24,7 @@ import { Field, FormError, describedBy } from "@/components/forms/field";
 import { UserAvatar } from "@/components/common/user-avatar";
 import { api, errorMessage } from "@/lib/api-client";
 import { profileSchema, type ActionResult } from "@/lib/schemas";
-import { changePasswordAction, deleteAccountAction, submitAppealAction, updateProfileAction } from "./actions";
+import { changeEmailAction, changePasswordAction, deleteAccountAction, submitAppealAction, updateProfileAction } from "./actions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RHF's setError is keyed by the form's own field union
 function applyServerErrors(res: ActionResult, setError: (name: any, e: { message: string }) => void) {
@@ -138,6 +138,55 @@ export function PasswordForm() {
         <Button type="submit" variant="outline" className="rounded-full px-6" disabled={formState.isSubmitting}>
           {formState.isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
           パスワードを変更
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const emailFormSchema = z.object({
+  email: z.email("メールアドレスの形式が正しくありません").max(254, "254文字以内で入力してください"),
+  current: z.string().min(1, "現在のパスワードを入力してください").max(72),
+});
+
+export function EmailForm() {
+  const router = useRouter();
+  const [message, setMessage] = useState<string>();
+  const [, startRefresh] = useTransition();
+  const form = useForm<z.input<typeof emailFormSchema>>({ resolver: zodResolver(emailFormSchema), defaultValues: { email: "", current: "" } });
+  const { register, handleSubmit, formState, setError, reset } = form;
+  const e = formState.errors;
+  const onSubmit = handleSubmit(async (values) => {
+    setMessage(undefined);
+    const res = await changeEmailAction(values);
+    if (!res.ok) {
+      setMessage(res.fieldErrors ? undefined : res.message);
+      applyServerErrors(res, setError);
+      return;
+    }
+    if (res.data?.pending) {
+      toast.success("確認メールを送信しました。メール内のリンクを開くと変更が完了します");
+    } else {
+      toast.success("メールアドレスを変更しました。次回から新しいメールアドレスでログインしてください");
+    }
+    reset();
+    startRefresh(() => router.refresh());
+  });
+  return (
+    <form onSubmit={onSubmit} className="mt-4 grid gap-4" noValidate>
+      <FormError message={message} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="new-email" label="新しいメールアドレス" error={e.email?.message}>
+          <Input id="new-email" type="email" autoComplete="email" aria-invalid={!!e.email} {...register("email")} />
+        </Field>
+        <Field id="email-current" label="現在のパスワード" error={e.current?.message}>
+          <PasswordInput id="email-current" autoComplete="current-password" aria-invalid={!!e.current} {...register("current")} />
+        </Field>
+      </div>
+      <div className="flex justify-end">
+        <Button type="submit" variant="outline" className="rounded-full px-6" disabled={formState.isSubmitting}>
+          {formState.isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
+          メールアドレスを変更
         </Button>
       </div>
     </form>

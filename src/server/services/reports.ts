@@ -2,6 +2,7 @@ import "server-only";
 import { getDb, maybeOne, one } from "@/server/db";
 import { Errors } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
+import { deletePrivateImage, processImage, readPrivateImage, storePrivateImage } from "@/server/providers/storage";
 import { audit } from "./audit";
 import { notify, notifyStaff } from "./notifications";
 import { terminateSession } from "./calls";
@@ -63,6 +64,77 @@ export async function createReport(reporter: SessionUser, input: ReportInput): P
     link: "/admin/reports",
   });
   return row.id;
+}
+
+// ---------------------------------------------------------------------------
+// Evidence screenshots
+// ---------------------------------------------------------------------------
+export const MAX_REPORT_EVIDENCE = 3;
+/** Days after a report was closed before its screenshots are deleted. */
+const EVIDENCE_RETENTION_DAYS = 90;
+
+/** The reporter may add screenshots right after sending the report (open, within one hour). */
+export async function addReportEvidence(reporter: SessionUser, reportId: string, file: Blob): Promise<number> {
+  const db = await getDb();
+  const report = await maybeOne<{ reporter_id: string; status: string; fresh: boolean; n: number }>(
+    db,
+    `select reporter_id, status, created_at > now() - interval '1 hour' as fresh, cardinality(attachment_paths)::int as n
+     from public.reports where id = $1`,
+    [reportId],
+  );
+  if (!report || report.reporter_id !== reporter.id) throw Errors.notFound("通報が見つかりません");
+  if (!report.fresh || report.status !== "open") throw Errors.conflict("この通報には画像を追加できません");
+  const full = () => Errors.invalid(`画像は${MAX_REPORT_EVIDENCE}枚まで添付できます`);
+  if (report.n >= MAX_REPORT_EVIDENCE) throw full();
+  const { buffer } = await processImage(file, { maxSize: 1600 });
+  const path = await storePrivateImage(`reports/${reporter.id}`, buffer);
+  const rows = await db.query<{ n: number }>(
+    `update public.reports set attachment_paths = array_append(attachment_paths, $2::text)
+     where id = $1 and cardinality(attachment_paths) < $3::int returning cardinality(attachment_paths)::int as n`,
+    [reportId, path, MAX_REPORT_EVIDENCE],
+  );
+  if (rows.length === 0) {
+    await deletePrivateImage(path).catch(() => undefined);
+    throw full();
+  }
+  return rows[0]!.n;
+}
+
+/** Streams one screenshot to staff. Every view is audited. */
+export async function readReportEvidence(actorId: string, reportId: string, index: number, ipHash?: string): Promise<{ data: Uint8Array; contentType: string }> {
+  const db = await getDb();
+  const row = await maybeOne<{ paths: string[] | null }>(db, "select attachment_paths as paths from public.reports where id = $1", [reportId]);
+  const path = row?.paths?.[index];
+  if (!path) throw Errors.notFound("画像が見つかりません");
+  const image = await readPrivateImage(path);
+  if (!image) throw Errors.notFound("画像が見つかりません");
+  await audit(db, { actorId, action: "report.evidence_viewed", targetType: "report", targetId: reportId, details: { index }, ipHash });
+  return image;
+}
+
+/** Reconcile job: deletes the screenshots of reports closed more than 90 days ago. */
+export async function purgeClosedReportEvidence(): Promise<number> {
+  const db = await getDb();
+  const rows = await db.query<{ id: string; paths: string[] }>(
+    `select id, attachment_paths as paths from public.reports
+     where cardinality(attachment_paths) > 0 and status in ('resolved', 'dismissed')
+       and resolved_at < now() - make_interval(days => $1)
+     order by resolved_at limit 50`,
+    [EVIDENCE_RETENTION_DAYS],
+  );
+  let purged = 0;
+  for (const r of rows) {
+    try {
+      for (const p of r.paths) await deletePrivateImage(p);
+    } catch (e) {
+      // Keep the paths on record; the next run tries again.
+      console.error("[reports] evidence purge failed", r.id, e instanceof Error ? e.message : "unknown");
+      continue;
+    }
+    await db.query("update public.reports set attachment_paths = '{}', attachments_purged_at = now() where id = $1", [r.id]);
+    purged++;
+  }
+  return purged;
 }
 
 export async function updateReport(actorId: string, reportId: string, input: { status: "open" | "in_review" | "resolved" | "dismissed"; resolution?: string | null }, ipHash?: string): Promise<void> {

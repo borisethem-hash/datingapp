@@ -1,0 +1,15 @@
+{
+  "node": {
+    "405963c63346ca6704984420da92db22621febf4a8": {
+      "workers": {
+        "app/(site)/admin/(console)/support/page": {
+          "moduleId": 259585,
+          "async": true
+        }
+      },
+      "exportedName": "updateTicketAction",
+      "filename": "src/app/(site)/admin/(console)/support/actions.ts"
+    }
+  },
+  "edge": {}
+}

@@ -8,7 +8,7 @@ import { getOwnProfile } from "@/server/services/users";
 import { listBlocks } from "@/server/services/blocks";
 import { getOwnModeration, MODERATION_LABELS } from "@/server/services/reports";
 import { dateTimeJa } from "@/lib/format";
-import { AppealForm, BlockList, DeleteAccount, PasswordForm, ProfileForm } from "./settings-forms";
+import { AppealForm, BlockList, DeleteAccount, EmailForm, PasswordForm, ProfileForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "プロフィール・設定", robots: { index: false } };
 
@@ -85,6 +85,7 @@ export default async function SettingsPage() {
             <dt className="text-xs text-muted-foreground">メールアドレス（相手には公開されません）</dt>
             <dd className="font-medium break-all">{user.email ?? "未登録"}</dd>
           </dl>
+          {user.email && <EmailForm />}
         </Section>
 
         <Section icon={KeyRound} title="パスワードの変更" description="変更すると、この端末以外からは自動でログアウトされます。">

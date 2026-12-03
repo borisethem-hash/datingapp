@@ -18,6 +18,8 @@ export const legalInfoSchema = z.object({
   additionalFees: optionalText(300),
   paymentTiming: optionalText(300),
   serviceTiming: optionalText(300),
+  /** 適格請求書発行事業者の登録番号 (T + 13 digits). Printed on receipts, which then qualify as 適格簡易請求書. */
+  invoiceNumber: z.string().regex(/^T\d{13}$/, "「T」と13桁の数字で入力してください（例：T1234567890123）").nullable(),
 });
 
 export const settingsSchema = z
@@ -145,6 +147,7 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
     additionalFees: null,
     paymentTiming: null,
     serviceTiming: null,
+    invoiceNumber: null,
   },
 };
 

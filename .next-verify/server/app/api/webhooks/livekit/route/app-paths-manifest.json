@@ -1,0 +1,3 @@
+{
+  "/api/webhooks/livekit/route": "app/api/webhooks/livekit/route.js"
+}

@@ -16,7 +16,8 @@
     "test:e2e": "playwright test",
     "db:migrate": "node scripts/migrate.mts",
     "db:status": "node scripts/migrate.mts --status",
-    "user:role": "node scripts/grant-role.mts"
+    "user:role": "node scripts/grant-role.mts",
+    "test-accounts": "node scripts/test-accounts.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",

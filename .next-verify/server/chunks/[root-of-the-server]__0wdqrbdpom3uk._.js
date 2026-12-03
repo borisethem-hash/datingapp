@@ -1,0 +1,3 @@
+module.exports=[666680,(e,o,r)=>{o.exports=e.x("node:crypto",()=>require("node:crypto"))},165605,e=>{"use strict";var o=e.i(666680);e.s(["demoVoiceProvider",0,{kind:"demo",async createRoom(){},async issueToken({roomName:e,identity:r,ttlSeconds:s}){let t,a,c=Date.now()+1e3*s;return{token:(t=`${e}|${r}|${c}`,a=(0,o.createHmac)("sha256",process.env.CRON_SECRET??"talkroom-demo-voice").update(t).digest("base64url"),`${Buffer.from(t).toString("base64url")}.${a}`),url:"demo://voice",expiresAt:new Date(c)}},async closeRoom(){},async removeParticipant(){},listParticipants:async()=>[],async receiveWebhook(){throw Error("Demo voice provider has no webhooks")}}])}];
+
+//# sourceMappingURL=%5Broot-of-the-server%5D__0wdqrbdpom3uk._.js.map

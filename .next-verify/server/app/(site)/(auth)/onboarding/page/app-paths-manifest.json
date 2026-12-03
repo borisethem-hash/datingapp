@@ -1,0 +1,3 @@
+{
+  "/(site)/(auth)/onboarding/page": "app/(site)/(auth)/onboarding/page.js"
+}

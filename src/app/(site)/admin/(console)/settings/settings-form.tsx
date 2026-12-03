@@ -302,6 +302,12 @@ export function SettingsForm({ initial }: { initial: F }) {
         {text("legal.phone", "電話番号", { nullable: true, type: "tel", maxLength: 30 })}
         {text("legal.email", "メールアドレス", { nullable: true, type: "email", maxLength: 120 })}
         {text("legal.businessHours", "営業時間", { nullable: true, maxLength: 100, wide: true })}
+        {text("legal.invoiceNumber", "インボイス登録番号", {
+          nullable: true,
+          maxLength: 14,
+          placeholder: "T1234567890123",
+          hint: "適格請求書発行事業者の場合のみ。領収書に印字されます",
+        })}
         <Field id="legal.additionalFees" label="商品代金以外の必要料金" error={err("legal.additionalFees")} className="sm:col-span-2">
           <Textarea id="legal.additionalFees" maxLength={300} rows={2} {...register("legal.additionalFees", { setValueAs: blankToNull })} />
         </Field>

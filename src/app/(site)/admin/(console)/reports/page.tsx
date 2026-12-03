@@ -83,6 +83,23 @@ async function ReportsView({ status }: { status: (typeof STATUS_FILTERS)[number]
                     )}
                     {r.review_id && <>レビューID: {r.review_id}</>}
                   </p>
+                  {r.attachments > 0 && (
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-muted-foreground">添付画像:</span>
+                      {Array.from({ length: r.attachments }, (_, i) => (
+                        <a
+                          key={i}
+                          href={`/api/admin/reports/${r.id}/evidence/${i + 1}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border px-2 py-0.5 font-medium text-primary hover:bg-secondary"
+                        >
+                          画像{i + 1}
+                        </a>
+                      ))}
+                    </p>
+                  )}
+                  {r.attachments_purged && <p className="mt-1 text-xs text-muted-foreground">添付画像は保存期間の経過により削除済みです。</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <ReportStatusDialog reportId={r.id} status={r.status} resolution={r.resolution} />
