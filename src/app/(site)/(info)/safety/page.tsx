@@ -161,7 +161,7 @@ export default async function SafetyPage() {
           </div>
         </section>
 
-        <section className="bg-dusk flex flex-col gap-4 rounded-3xl border border-border/80 p-5 md:flex-row md:items-center md:p-7">
+        <section className="bg-blush flex flex-col gap-4 rounded-3xl border border-border/80 p-5 md:flex-row md:items-center md:p-7">
           <div className="flex-1">
             <h2 className="text-lg">ルールと方針</h2>
             <p className="mt-1 text-sm text-muted-foreground">禁止している行為や本人確認の方法について、詳しくはこちらをご覧ください。</p>

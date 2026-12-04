@@ -51,11 +51,13 @@ export function FavoriteButton({
       aria-label={fav ? "お気に入りから削除" : "お気に入りに追加"}
       className={cn(
         "inline-flex items-center justify-center gap-1 rounded-full transition-colors disabled:opacity-60",
-        withLabel ? "h-10 border px-3 text-sm font-medium hover:bg-muted" : "size-9 bg-white/90 shadow-sm hover:bg-white",
+        withLabel
+          ? cn("h-10 border px-4 text-sm font-bold", fav ? "border-brand/40 bg-brand-soft text-primary" : "border-primary/30 bg-white text-primary hover:bg-brand-soft")
+          : "size-9 bg-white/95 shadow-md transition-transform hover:scale-110 active:scale-95",
         className,
       )}
     >
-      <Heart className={cn("size-5", fav ? "fill-[#E5484D] text-[#E5484D]" : "text-foreground/70")} aria-hidden />
+      <Heart className={cn("size-5", fav ? "fill-brand text-brand" : withLabel ? "text-primary" : "text-foreground/60")} aria-hidden />
       {withLabel && (fav ? "お気に入り済み" : "お気に入り")}
     </button>
   );

@@ -1,4 +1,4 @@
-import { BadgeCheck, Lock, PhoneOff } from "lucide-react";
+import { BadgeCheck, Heart, Lock, PhoneOff } from "lucide-react";
 import { BrandMark } from "@/components/layout/brand";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ export function AuthShell({
   showTrust?: boolean;
 }) {
   return (
-    <div className="bg-dusk px-4 py-8 md:py-14">
+    <div className="bg-blush bg-hearts px-4 py-8 md:py-14">
       <div className={cn("mx-auto w-full max-w-md", className)}>
         <div className="rounded-3xl border border-white/80 bg-white/90 p-6 shadow-lift backdrop-blur md:p-8">
           <div className="flex flex-col items-center text-center">
@@ -28,13 +28,14 @@ export function AuthShell({
           <div className="mt-6">{children}</div>
         </div>
         {showTrust && (
-          <ul className="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-muted-foreground">
+          <ul className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 text-center text-[11px] text-muted-foreground">
             {[
               { icon: PhoneOff, label: "電話番号は不要" },
               { icon: Lock, label: "個人情報は非公開" },
               { icon: BadgeCheck, label: "出品者は本人確認済み" },
+              { icon: Heart, label: "登録は無料" },
             ].map(({ icon: Icon, label }) => (
-              <li key={label} className="flex flex-col items-center gap-1 rounded-2xl bg-white/60 px-2 py-2.5 [word-break:auto-phrase] [text-wrap:balance]">
+              <li key={label} className="flex flex-col items-center gap-1 rounded-2xl bg-white/80 px-2 py-2.5 shadow-sm [word-break:auto-phrase] [text-wrap:balance]">
                 <Icon className="size-4 text-primary" aria-hidden />
                 {label}
               </li>

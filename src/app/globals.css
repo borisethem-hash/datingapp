@@ -53,60 +53,64 @@
   --radius-2xl: calc(var(--radius) * 1.5);
   --radius-3xl: calc(var(--radius) * 2);
   --radius-4xl: calc(var(--radius) * 2.5);
-  --shadow-card: 0 1px 2px rgb(30 26 46 / 0.04), 0 4px 16px -4px rgb(76 56 168 / 0.1);
-  --shadow-lift: 0 2px 4px rgb(30 26 46 / 0.05), 0 12px 32px -8px rgb(76 56 168 / 0.22);
+  --shadow-card: 0 1px 2px rgb(60 20 36 / 0.04), 0 6px 18px -6px rgb(214 72 112 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(60 20 36 / 0.05), 0 16px 36px -10px rgb(214 72 112 / 0.3);
 }
 
 /*
- * Theme "Dusk Talk" — calm violet (trust, late-evening conversation) + warm coral (voice, warmth).
- *   brand   #7357E8  large surfaces, icons, focus rings, gradients
- *   primary          darker mix of brand for text & filled buttons: white on it ≥ 6:1 (WCAG AA)
- *   accent  #FF8A5B  highlights, "talk now" moments; dark text on it (≥ 7:1)
- *   ink     #1E1A2E  body text on lilac-tinted neutrals
+ * Theme "Sakura" — the soft pink / coral look of Japanese dating and matching services.
+ *   brand   #EE5A82  rose pink: large surfaces, icons, hearts, focus rings, gradients
+ *   primary          darker mix of brand for text & filled buttons: white on it ≈ 5:1 (WCAG AA)
+ *   accent  #FF8A65  coral: stars, highlights, the warm end of the button gradient
+ *   ink     #2B1D24  warm near-black body text on blush-tinted neutrals
  * --brand / --highlight can be overridden from admin settings (inline style on <html>).
  */
 :root {
-  --brand: #7357e8;
+  --hearts-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cg fill='%23000'%3E%3Cpath d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(118 22) scale(.6)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(86 104) scale(.85)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(6 120) scale(.45)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3C/g%3E%3C/svg%3E");
+  --brand: #ee5a82;
   --brand-soft: color-mix(in oklab, var(--brand) 9%, white);
   --brand-strong: color-mix(in oklab, var(--brand) 70%, black);
-  --highlight: #ff8a5b;
+  --highlight: #ff8a65;
   --highlight-soft: color-mix(in oklab, var(--highlight) 14%, white);
-  --highlight-foreground: #2b1408;
+  --highlight-foreground: #3a1608;
   --success: #17794c;
   --success-soft: #e4f5ec;
   --warning: #a8520b;
   --warning-soft: #fff3e3;
   --danger-soft: #fdecee;
-  --ink: #17122b;
+  --ink: #2b1d24;
   --online: #1fa463;
   --busy: #e5484d;
-  --offline: #a19bb2;
+  --offline: #b3a5ac;
   --surface: #ffffff;
-  --background: #fcfbff;
-  --foreground: #1e1a2e;
+  --background: #fff8fa;
+  --foreground: #2b1d24;
   --card: #ffffff;
-  --card-foreground: #1e1a2e;
+  --card-foreground: #2b1d24;
   --popover: #ffffff;
-  --popover-foreground: #1e1a2e;
-  --primary: color-mix(in oklab, var(--brand) 82%, black);
+  --popover-foreground: #2b1d24;
+  --primary: color-mix(in oklab, var(--brand) 84%, black);
   --primary-foreground: #ffffff;
-  --secondary: #f4f1fb;
-  --secondary-foreground: #1e1a2e;
-  --muted: #f4f1fb;
-  --muted-foreground: #5f5873;
+  --secondary: #fbeff3;
+  --secondary-foreground: #2b1d24;
+  --muted: #fbeff3;
+  --muted-foreground: #6e5a63;
   --accent: color-mix(in oklab, var(--brand) 7%, white);
-  --accent-foreground: #1e1a2e;
+  --accent-foreground: #2b1d24;
   --destructive: #c8312f;
-  --border: #e8e4f2;
-  --input: #d8d2e8;
+  --border: #f3e1e7;
+  --input: #e9cfd8;
   --ring: var(--brand);
   --chart-1: var(--brand);
   --chart-2: var(--highlight);
   --chart-3: #2f9c94;
   --chart-4: #d7a03a;
-  --chart-5: #c065b5;
-  --radius: 0.75rem;
+  --chart-5: #8a6fd1;
+  --radius: 0.875rem;
   --bottom-nav-height: 4rem;
+  /* Button gradient: both ends keep white text ≥ 4.7:1. */
+  --cta-from: var(--primary);
+  --cta-to: color-mix(in oklab, var(--primary) 50%, color-mix(in oklab, var(--highlight) 75%, black));
 }
 
 @layer base {
@@ -180,12 +184,48 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
-  /* Soft lilac → peach wash used behind heroes and auth screens. */
-  .bg-dusk {
+  /* Soft blush → peach wash used behind heroes and auth screens. */
+  .bg-blush {
     background-color: var(--background);
     background-image:
-      radial-gradient(60rem 28rem at 0% -10%, color-mix(in oklab, var(--brand) 16%, transparent), transparent 70%),
-      radial-gradient(42rem 24rem at 100% 0%, color-mix(in oklab, var(--highlight) 16%, transparent), transparent 70%);
+      radial-gradient(60rem 28rem at 0% -10%, color-mix(in oklab, var(--brand) 18%, transparent), transparent 70%),
+      radial-gradient(42rem 24rem at 100% 0%, color-mix(in oklab, var(--highlight) 20%, transparent), transparent 70%);
+  }
+  /* Filled call-to-action (pink → coral). */
+  .bg-cta {
+    background-color: var(--cta-from);
+    background-image: linear-gradient(100deg, var(--cta-from) 0%, var(--cta-to) 100%);
+  }
+  /* Faint scattered hearts, tinted with the brand colour. Put on a relatively positioned element. */
+  .bg-hearts {
+    position: relative;
+    isolation: isolate;
+  }
+  .bg-hearts::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--brand);
+    opacity: 0.07;
+    -webkit-mask: var(--hearts-mask) 0 0 / 180px 180px repeat;
+    mask: var(--hearts-mask) 0 0 / 180px 180px repeat;
+  }
+  /* Japanese-web section heading: short brand bar on the left. */
+  .heading-bar {
+    position: relative;
+    padding-left: 0.75rem;
+  }
+  .heading-bar::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.2em;
+    bottom: 0.2em;
+    width: 4px;
+    border-radius: 999px;
+    background-image: linear-gradient(var(--brand), var(--highlight));
   }
   /* Brand gradient fill (buttons, avatars rings, icon tiles). */
   .bg-brand-gradient {

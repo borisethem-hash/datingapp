@@ -76,7 +76,7 @@ export default async function BecomeCreatorPage({ searchParams }: Props) {
 
   return (
     <>
-      <section className="bg-dusk border-b border-border/60">
+      <section className="bg-blush border-b border-border/60">
         <div className="mx-auto max-w-4xl px-4 py-10 md:py-14">
           <p className="inline-flex items-center gap-1.5 rounded-full border border-brand/20 bg-white/70 px-3 py-1 text-xs font-bold text-primary backdrop-blur">
             <Mic className="size-3.5" aria-hidden />

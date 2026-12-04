@@ -1,3 +1,0 @@
-module.exports=[912385,a=>{"use strict";var b=a.i(187924),c=a.i(572131),d=a.i(925039),e=a.i(427151);a.s(["ReviewReportButton",0,function({reviewId:a}){let[f,g]=(0,c.useState)(!1);return(0,b.jsxs)(b.Fragment,{children:[(0,b.jsxs)("button",{type:"button",onClick:()=>g(!0),className:"inline-flex items-center gap-1 rounded px-1 text-[11px] text-muted-foreground hover:text-foreground",children:[(0,b.jsx)(d.f,{className:"size-3","aria-hidden":!0}),"不適切なレビューを報告"]}),(0,b.jsx)(e.ReportDialog,{open:f,onOpenChange:g,target:{reviewId:a}})]})}])}];
-
-//# sourceMappingURL=src_components_safety_review-report-button_tsx_0ry78u76wxxm0._.js.map

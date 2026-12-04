@@ -1,5 +1,0 @@
-module.exports=[160764,e=>{"use strict";var s=e.i(493458),t=e.i(91097),i=e.i(433963),a=e.i(438483);let u="tr_demo_session";async function l(){let e=await (0,s.cookies)(),l=e.get(u)?.value;if(!l)return null;let d=await (0,t.f)(),n=await (0,i.g)(d,`select s.user_id from public.demo_sessions s
-     join auth.users u on u.id = s.user_id and u.deleted_at is null
-     where s.token_hash = $1 and s.expires_at > now()`,[(0,a.E)(l)]);return n?.user_id??null}async function d(){let e=await (0,s.cookies)(),i=e.get(u)?.value;if(i){let e=await (0,t.f)();await e.query("delete from public.demo_sessions where token_hash = $1",[(0,a.E)(i)])}e.delete(u)}async function n(e){let s=await (0,t.f)();await s.query("update auth.users set deleted_at = now(), email = 'deleted+' || id || '@invalid.local', encrypted_password = null where id = $1",[e]),await s.query("delete from public.demo_sessions where user_id = $1",[e])}e.s(["demoCurrentUserId",0,l,"demoDeleteAuthUser",0,n,"demoSignOut",0,d])}];
-
-//# sourceMappingURL=src_server_auth_demo_ts_0hgctfeya8h87._.js.map

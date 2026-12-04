@@ -1,3 +1,0 @@
-{
-  "/(site)/checkout/[creatorId]/page": "app/(site)/checkout/[creatorId]/page.js"
-}

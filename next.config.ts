@@ -18,8 +18,9 @@ const supabaseHost = (() => {
 
 const nextConfig: NextConfig = {
   cacheComponents: false,
-  distDir: ".next-verify",
-  typescript: { ignoreBuildErrors: true },
+  // A verification build can go to another folder (TALKROOM_BUILD_DIR=.next-verify, git-ignored) so that a
+  // running `next start` keeps its files. Unset everywhere else, including Vercel.
+  distDir: process.env.TALKROOM_BUILD_DIR || ".next",
   poweredByHeader: false,
   reactStrictMode: true,
   // Database drivers are loaded natively from node_modules rather than bundled.

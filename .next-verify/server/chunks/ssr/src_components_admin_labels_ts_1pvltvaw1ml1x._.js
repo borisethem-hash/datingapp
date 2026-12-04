@@ -1,3 +1,0 @@
-module.exports=[349530,a=>{"use strict";function b(a,b){return b?a[b]??{label:b,tone:"default"}:{label:"-",tone:"default"}}let c={open:{label:"未対応",tone:"danger"},in_review:{label:"対応中",tone:"warning"},resolved:{label:"解決済み",tone:"success"},dismissed:{label:"却下",tone:"default"}},d={open:{label:"未対応",tone:"danger"},in_progress:{label:"対応中",tone:"warning"},closed:{label:"完了",tone:"success"}};a.s(["H",0,["open","in_review","resolved","dismissed"],"I",0,{customer:"会員",creator:"出品者",moderator:"モデレーター",admin:"管理者"},"a",0,["open","in_progress","closed"],"n",0,a=>b(c,a),"P",0,a=>b(d,a)])}];
-
-//# sourceMappingURL=src_components_admin_labels_ts_1pvltvaw1ml1x._.js.map

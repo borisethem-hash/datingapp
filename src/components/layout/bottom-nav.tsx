@@ -41,7 +41,9 @@ export function BottomNav() {
                   active ? "font-bold text-primary" : "text-muted-foreground",
                 )}
               >
-                <Icon className="size-5" aria-hidden strokeWidth={active ? 2.4 : 2} />
+                <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-brand-soft")}>
+                  <Icon className={cn("size-5", active && item.href === "/mypage/favorites" && "fill-brand text-brand")} aria-hidden strokeWidth={active ? 2.4 : 2} />
+                </span>
                 {item.label}
               </Link>
             </li>

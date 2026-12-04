@@ -77,7 +77,7 @@ export default async function MyPage({ searchParams }: { searchParams: Promise<{
       )}
 
       {/* Profile card */}
-      <section className="bg-dusk overflow-hidden rounded-3xl border border-border/80 p-5 shadow-card md:p-6">
+      <section className="bg-blush overflow-hidden rounded-3xl border border-border/80 p-5 shadow-card md:p-6">
         <div className="flex items-center gap-4">
           <Link href="/mypage/settings" className="group relative shrink-0 rounded-full" aria-label="アイコンを変更">
             <span className="ring-gradient block rounded-full p-0.5">

@@ -1,7 +1,0 @@
-module.exports=[691323,e=>{"use strict";var t=e.i(666680),n=e.i(91097);async function o(e,n,o){let u=o.filter(e=>0!==e.amount);if(0===u.length)return!1;let r=(0,t.randomUUID)(),i=!0;for(let[t,o]of u.entries()){let u=0===t?n.idempotencyKey:`${n.idempotencyKey}#${t}`,a=await e.query(`insert into public.ledger_entries
-         (creator_id, group_id, bucket, amount, entry_type, earning_id, payout_id, refund_id, dispute_id, mode, idempotency_key, memo)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       on conflict (idempotency_key) do nothing returning id`,[n.creatorId,r,o.bucket,o.amount,n.entryType,n.earningId??null,n.payoutId??null,n.refundId??null,n.disputeId??null,n.mode,u,n.memo??null]);if(i&&0===a.length)return!1;i=!1}return!0}async function u(e,t,o){let u=o??await (0,n.f)(),r=await u.query(`select bucket, coalesce(sum(amount), 0)::float8 as total from public.ledger_entries
-     where creator_id = $1 and ($2::text is null or mode = $2) group by bucket`,[e,t??null]),i={pending:0,held:0,available:0,processing:0,paid:0,reversed:0};for(let e of r)i[e.bucket]=Number(e.total);return i}e.s(["L",0,function(e,t){return o(e,t,[{bucket:t.bucket,amount:t.amount}])},"o",0,u,"p",0,function(e,t){return t.amount<=0||t.from===t.to?Promise.resolve(!1):o(e,t,[{bucket:t.from,amount:-t.amount},{bucket:t.to,amount:t.amount}])},"R",0,function(e){return"pending"===e||"held"===e?e:"available"}])}];
-
-//# sourceMappingURL=src_server_services_ledger_ts_1xqcr6xwbg04a._.js.map

@@ -100,36 +100,27 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
           />
         </div>
 
-        <div className="min-w-0 space-y-6 px-4 md:px-0">
-          <header>
-            <div className="flex items-start gap-2">
-              <h1 className="flex-1 text-2xl font-bold">
-                {c.displayName}
+        <div className="min-w-0 space-y-5 px-4 md:px-0">
+          <header className="space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-2xl font-bold md:text-[1.75rem]">{c.displayName}</h1>
                 {c.verified && (
-                  <span className="ml-2 inline-flex items-center gap-0.5 align-middle text-xs font-bold text-primary">
-                    <BadgeCheck className="size-4" aria-hidden />
+                  <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-bold text-primary">
+                    <BadgeCheck className="size-3.5" aria-hidden />
                     本人確認済み
-                  </span>
+                  </p>
                 )}
-              </h1>
+              </div>
               {!isOwner && <FavoriteButton creatorId={c.id} initial={c.isFavorite} withLabel className="shrink-0" />}
             </div>
-            {c.catchphrase && <p className="mt-1 text-base font-medium">{c.catchphrase}</p>}
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <RatingInline avg={c.ratingAvg} count={c.ratingCount} className="text-sm" />
-              <span>通話実績 {c.callCount}件</span>
-              {c.totalCallSeconds > 0 && <span>累計 {durationJa(c.totalCallSeconds)}</span>}
-              <span className="inline-flex items-center gap-1">
-                <Clock className="size-3.5" aria-hidden />
-                最終活動 {relativeJa(c.lastActiveAt)}
-              </span>
-            </div>
+            {c.catchphrase && <p className="text-base font-bold">{c.catchphrase}</p>}
             {c.categories.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="カテゴリー">
+              <ul className="flex flex-wrap gap-1.5" aria-label="カテゴリー">
                 {c.categories.map((cat) => (
                   <li key={cat.slug}>
-                    <Link href={`/categories/${cat.slug}`} className="rounded-full border bg-white px-2.5 py-1 text-xs hover:border-primary">
-                      {cat.name}
+                    <Link href={`/categories/${cat.slug}`} className="inline-block rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-primary hover:bg-brand/15">
+                      #{cat.name}
                     </Link>
                   </li>
                 ))}
@@ -138,10 +129,48 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
             <ProfileSafetyBar creatorId={c.id} name={c.displayName} shareUrl={profileUrl} canModerate={!isOwner} blocked={c.blockedByViewer} />
           </header>
 
-          <section className="rounded-lg bg-brand-soft p-4" aria-labelledby="price-title">
+          <section aria-labelledby="basic-title" className="overflow-hidden rounded-2xl border bg-white">
+            <div className="border-b bg-secondary/60 px-4 py-2.5">
+              <h2 id="basic-title" className="heading-bar text-sm font-bold">
+                基本プロフィール
+              </h2>
+            </div>
+            <dl className="divide-y text-sm">
+              {[
+                { label: "料金", value: <span className="font-bold text-primary tabular">{perMinute(c.pricePerMinute)}</span> },
+                { label: "評価", value: <RatingInline avg={c.ratingAvg} count={c.ratingCount} className="text-sm" /> },
+                {
+                  label: "通話実績",
+                  value: (
+                    <span className="tabular">
+                      {c.callCount}件{c.totalCallSeconds > 0 && <span className="text-muted-foreground">（累計 {durationJa(c.totalCallSeconds)}）</span>}
+                    </span>
+                  ),
+                },
+                {
+                  label: "最終活動",
+                  value: (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="size-3.5 text-muted-foreground" aria-hidden />
+                      {relativeJa(c.lastActiveAt)}
+                    </span>
+                  ),
+                },
+                { label: "予約", value: c.reservable ? "受付中" : "受付していません" },
+                { label: "本人確認", value: c.verified ? "確認済み" : "未確認" },
+              ].map((row) => (
+                <div key={row.label} className="grid grid-cols-[6.5rem_1fr] gap-3 px-4 py-2.5">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className="min-w-0">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section className="rounded-2xl bg-brand-soft p-4 md:p-5" aria-labelledby="price-title">
             <h2 id="price-title" className="flex items-center gap-1.5 text-sm font-bold">
               <Phone className="size-4 text-primary" aria-hidden />
-              料金
+              料金について
             </h2>
             <p className="mt-1 text-2xl font-bold text-primary tabular">{perMinute(c.pricePerMinute)}</p>
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
@@ -152,7 +181,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
           </section>
 
           {c.usesAiContent && (
-            <p className="flex gap-2 rounded-lg border border-highlight/50 bg-highlight-soft p-3 text-sm">
+            <p className="flex gap-2 rounded-2xl border border-highlight/50 bg-highlight-soft p-3 text-sm">
               <Sparkles className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
               <span>
                 <strong>AIの利用について：</strong>
@@ -162,19 +191,19 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
           )}
 
           {c.introduction && (
-            <section aria-labelledby="intro-title">
-              <h2 id="intro-title" className="mb-2 text-base font-bold">自己紹介</h2>
+            <section aria-labelledby="intro-title" className="rounded-2xl border bg-white p-4 md:p-5">
+              <h2 id="intro-title" className="heading-bar mb-3 text-base font-bold">自己紹介</h2>
               <p className="text-sm whitespace-pre-wrap">{c.introduction}</p>
             </section>
           )}
           {c.topics && (
-            <section aria-labelledby="topics-title">
-              <h2 id="topics-title" className="mb-2 text-base font-bold">話せる内容</h2>
+            <section aria-labelledby="topics-title" className="rounded-2xl border bg-white p-4 md:p-5">
+              <h2 id="topics-title" className="heading-bar mb-3 text-base font-bold">話せる内容</h2>
               <p className="text-sm whitespace-pre-wrap">{c.topics}</p>
             </section>
           )}
-          <section aria-labelledby="hours-title">
-            <h2 id="hours-title" className="mb-2 text-base font-bold">対応可能な時間帯</h2>
+          <section aria-labelledby="hours-title" className="rounded-2xl border bg-white p-4 md:p-5">
+            <h2 id="hours-title" className="heading-bar mb-3 text-base font-bold">対応可能な時間帯</h2>
             {c.availableHoursNote && <p className="mb-2 text-sm whitespace-pre-wrap">{c.availableHoursNote}</p>}
             {c.weekly.length > 0 ? (
               <table className="w-full max-w-md text-sm">
@@ -200,7 +229,7 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
             )}
           </section>
           {c.notes && (
-            <section aria-labelledby="notes-title" className="rounded-lg border p-4">
+            <section aria-labelledby="notes-title" className="rounded-2xl border border-warning/25 bg-warning-soft/60 p-4 md:p-5">
               <h2 id="notes-title" className="mb-2 flex items-center gap-1.5 text-base font-bold">
                 <TriangleAlert className="size-4 text-warning" aria-hidden />
                 注意事項
@@ -209,9 +238,9 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
             </section>
           )}
 
-          <section aria-labelledby="reviews-title">
-            <h2 id="reviews-title" className="mb-3 flex items-center gap-2 text-base font-bold">
-              <MessageSquareText className="size-4" aria-hidden />
+          <section aria-labelledby="reviews-title" className="rounded-2xl border bg-white p-4 md:p-5">
+            <h2 id="reviews-title" className="heading-bar mb-3 flex items-center gap-2 text-base font-bold">
+              <MessageSquareText className="size-4 text-primary" aria-hidden />
               レビュー（{reviews.total}件）
             </h2>
             {reviews.items.length === 0 ? (
@@ -219,11 +248,13 @@ export default async function CreatorProfilePage({ params, searchParams }: Props
             ) : (
               <ul className="space-y-3">
                 {reviews.items.map((r) => (
-                  <li key={r.id} className="rounded-lg border bg-white p-3">
-                    <div className="flex items-center gap-2">
+                  <li key={r.id} className="rounded-xl bg-secondary/60 p-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <Stars value={r.rating} size="size-3.5" />
-                      <span className="text-xs text-muted-foreground">{r.nickname} さん・{dateJa(r.created_at)}</span>
-                      <span className="ml-auto inline-flex items-center gap-0.5 text-[11px] text-primary">
+                      <span className="text-xs text-muted-foreground">
+                        {r.nickname} さん・<span className="whitespace-nowrap">{dateJa(r.created_at)}</span>
+                      </span>
+                      <span className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-bold whitespace-nowrap text-primary">
                         <BadgeCheck className="size-3" aria-hidden />
                         通話実績あり
                       </span>

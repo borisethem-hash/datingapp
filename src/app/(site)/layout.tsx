@@ -1,4 +1,4 @@
-import { SiteHeader } from "@/components/layout/site-header";
+import { SiteHeader, TopNotice } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { DemoBanner } from "@/components/layout/demo-banner";
@@ -17,6 +17,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   return (
     <div className="flex min-h-dvh flex-col">
       {demo && <DemoBanner />}
+      <TopNotice />
       <SiteHeader user={user} unread={unread} serviceName={settings.serviceName} logoUrl={settings.logoUrl} />
       {blocked ? (
         <main className="mx-auto grid w-full max-w-md flex-1 place-items-center px-4 py-16 text-center">

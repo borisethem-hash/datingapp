@@ -148,22 +148,22 @@ export async function SearchView({
 
   return (
     <div className="grid gap-6 md:grid-cols-[240px_1fr]">
-      <details className="group rounded-lg border bg-white md:hidden" open={activeFilters > 0 ? true : undefined}>
+      <details className="group rounded-2xl border bg-white shadow-card md:hidden" open={activeFilters > 0 ? true : undefined}>
         <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-sm font-bold">
           {filterTitle}
           <ChevronRight className="ml-auto size-4 transition-transform group-open:rotate-90" aria-hidden />
         </summary>
         {filterForm("m")}
       </details>
-      <aside className="hidden self-start rounded-lg border bg-white md:block" aria-label="絞り込み">
-        <p className="flex items-center gap-2 p-3 text-sm font-bold">{filterTitle}</p>
+      <aside className="hidden self-start overflow-hidden rounded-2xl border bg-white shadow-card md:block" aria-label="絞り込み">
+        <p className="flex items-center gap-2 bg-secondary/60 p-3 text-sm font-bold">{filterTitle}</p>
         {filterForm("d")}
       </aside>
 
       <div className="min-w-0">
         <div className="mb-3 flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            <strong className="text-foreground">{result.total}</strong>人の出品者
+            <strong className="text-lg text-primary tabular">{result.total}</strong>人の出品者
           </p>
           <SortSelect value={f.sort} />
         </div>

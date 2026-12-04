@@ -323,7 +323,7 @@ export default async function HowItWorksPage() {
           </div>
         </section>
 
-        <section className="bg-dusk flex flex-col items-start gap-4 rounded-3xl border border-border/80 p-5 md:flex-row md:items-center md:p-7">
+        <section className="bg-blush flex flex-col items-start gap-4 rounded-3xl border border-border/80 p-5 md:flex-row md:items-center md:p-7">
           <div className="flex-1">
             <h2 className="text-lg">さっそく話し相手をさがしてみましょう</h2>
             <p className="mt-1 text-sm text-muted-foreground">会員登録は無料です。登録しただけで料金がかかることはありません。</p>

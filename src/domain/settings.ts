@@ -91,8 +91,8 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   serviceName: "TalkRoom",
   tagline: "話したい人と、話したいときに。",
   logoUrl: null,
-  brandColor: "#7357E8",
-  accentColor: "#FF8A5B",
+  brandColor: "#EE5A82",
+  accentColor: "#FF8A65",
 
   feeRateBps: 1500,
   feeRounding: "floor",

@@ -1,3 +1,0 @@
-module.exports=[685801,e=>e.a(async(t,a)=>{try{var r=await e.y("@electric-sql/pglite-7966c14983af6418");e.n(r),a()}catch(e){a(e)}},!0),624572,e=>e.a(async(t,a)=>{try{var r=await e.y("@electric-sql/pglite-7966c14983af6418/contrib/btree_gist");e.n(r),a()}catch(e){a(e)}},!0),902157,(e,t,a)=>{t.exports=e.x("node:fs",()=>require("node:fs"))},750227,(e,t,a)=>{t.exports=e.x("node:path",()=>require("node:path"))}];
-
-//# sourceMappingURL=%5Bexternals%5D__0p-so52zluitb._.js.map

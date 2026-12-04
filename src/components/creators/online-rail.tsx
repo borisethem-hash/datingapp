@@ -35,8 +35,8 @@ export function OnlineRail({ initial }: { initial: CreatorCardData[] }) {
 
   if (items.length === 0) {
     return (
-      <div className="flex items-center gap-3 rounded-lg border border-dashed bg-white p-4 text-sm text-muted-foreground">
-        <PhoneCall className="size-5 shrink-0" aria-hidden />
+      <div className="flex items-center gap-3 rounded-2xl border border-dashed border-primary/25 bg-white p-4 text-sm text-muted-foreground">
+        <PhoneCall className="size-5 shrink-0 text-primary" aria-hidden />
         <p>
           現在オンラインの出品者はいません。
           <Link href="/creators?reservable=1" className="font-bold text-primary underline-offset-2 hover:underline">
@@ -50,7 +50,7 @@ export function OnlineRail({ initial }: { initial: CreatorCardData[] }) {
   return (
     <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto scroll-px-4 px-4 pb-2 scrollbar-none" aria-live="polite">
       {items.map((c) => (
-        <li key={c.id} className="w-[44%] shrink-0 snap-start sm:w-[30%] lg:w-[22%]">
+        <li key={c.id} className="w-[42%] shrink-0 snap-start sm:w-[28%] lg:w-[19%]">
           <CreatorCard c={c} compact />
         </li>
       ))}

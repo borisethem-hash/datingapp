@@ -22,7 +22,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   return (
     <PageContainer narrow>
       <PageTitle title="会員プロフィール" back={user.creatorId && !m.isSelf ? "/creator/calls" : "/mypage"} />
-      <section className="bg-dusk rounded-3xl border border-border/80 p-5 shadow-card md:p-6">
+      <section className="bg-blush rounded-3xl border border-border/80 p-5 shadow-card md:p-6">
         <div className="flex items-center gap-4">
           <span className="ring-gradient block shrink-0 rounded-full p-0.5">
             <UserAvatar name={m.nickname} src={m.avatarUrl} className="size-20 text-2xl" />

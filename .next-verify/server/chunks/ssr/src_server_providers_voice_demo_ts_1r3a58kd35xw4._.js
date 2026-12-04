@@ -1,3 +1,0 @@
-module.exports=[980694,a=>{"use strict";var b=a.i(666680);a.s(["demoVoiceProvider",0,{kind:"demo",async createRoom(){},async issueToken({roomName:a,identity:c,ttlSeconds:d}){let e,f,g=Date.now()+1e3*d;return{token:(e=`${a}|${c}|${g}`,f=(0,b.createHmac)("sha256",process.env.CRON_SECRET??"talkroom-demo-voice").update(e).digest("base64url"),`${Buffer.from(e).toString("base64url")}.${f}`),url:"demo://voice",expiresAt:new Date(g)}},async closeRoom(){},async removeParticipant(){},listParticipants:async()=>[],async receiveWebhook(){throw Error("Demo voice provider has no webhooks")}}])}];
-
-//# sourceMappingURL=src_server_providers_voice_demo_ts_1r3a58kd35xw4._.js.map

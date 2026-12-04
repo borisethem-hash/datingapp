@@ -17,7 +17,7 @@ export function InfoHero({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="bg-dusk border-b border-border/60">
+    <div className="bg-blush bg-hearts overflow-hidden border-b border-border/60">
       <div className="mx-auto max-w-5xl px-4 py-8 md:py-12">
         <nav aria-label="パンくずリスト" className="text-xs text-muted-foreground">
           <ol className="flex flex-wrap items-center gap-1">

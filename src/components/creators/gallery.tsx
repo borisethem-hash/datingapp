@@ -22,11 +22,11 @@ export function Gallery({ images, name, overlay }: { images: { id: string; url: 
   }
 
   if (count === 0) {
-    return <div className="grid aspect-[4/5] place-items-center rounded-lg bg-secondary text-5xl font-bold text-muted-foreground md:aspect-[4/5]">{name.slice(0, 1)}</div>;
+    return <div className="grid aspect-[4/5] place-items-center bg-brand-soft font-heading text-5xl text-primary/60 md:rounded-3xl font-bold md:aspect-[4/5]">{name.slice(0, 1)}</div>;
   }
   const current = images[Math.min(index, count - 1)];
   return (
-    <div className="relative overflow-hidden rounded-none bg-secondary md:rounded-lg" aria-roledescription="カルーセル" aria-label={`${name}さんの写真`}>
+    <div className="relative overflow-hidden rounded-none bg-secondary md:rounded-3xl md:shadow-card" aria-roledescription="カルーセル" aria-label={`${name}さんの写真`}>
       <div ref={ref} onScroll={onScroll} className="flex aspect-[4/5] snap-x snap-mandatory overflow-x-auto scrollbar-none" tabIndex={0}>
         {images.map((img, i) => (
           <div key={img.id} className="relative size-full shrink-0 snap-center" aria-roledescription="スライド" aria-label={`${i + 1} / ${count}`}>
