@@ -476,9 +476,12 @@ export async function demoAuthorize(customer: SessionUser, sessionId: string, ou
     [sessionId],
   );
   if (!p || p.customer_id !== customer.id) throw Errors.notFound("決済情報が見つかりません");
-  const demo = await import("@/server/providers/payments/demo");
-  if (outcome === "approve") await demo.demoApproveIntent(p.provider_intent_id);
-  else await demo.demoDeclineIntent(p.provider_intent_id);
+  // PAYMENTS_MODE=mock authorises at creation and keeps no intent store: nothing to approve here.
+  if (getEnv().demoMode) {
+    const demo = await import("@/server/providers/payments/demo");
+    if (outcome === "approve") await demo.demoApproveIntent(p.provider_intent_id);
+    else await demo.demoDeclineIntent(p.provider_intent_id);
+  }
   return confirmAuthorization(sessionId, "client");
 }
 

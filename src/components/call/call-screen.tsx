@@ -120,14 +120,20 @@ export function CallScreen({ initial }: { initial: CallView }) {
           : "相手の参加を待っています…";
 
   return (
-    <div className="flex min-h-dvh flex-col bg-ink text-white">
+    <div className="bg-seigaiha flex min-h-dvh flex-col bg-ink text-white [--seigaiha-color:white] [--seigaiha-opacity:0.05] [--seigaiha-size:56px]">
+      {/* Night sky with a sakura-pink glow behind the other person's picture. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-96"
+        style={{ backgroundImage: "radial-gradient(30rem 18rem at 50% 0%, color-mix(in oklab, var(--brand) 42%, transparent), transparent 72%)" }}
+      />
       {view.isDemo && (
-        <p className="flex items-center justify-center gap-1.5 bg-warning-soft px-3 py-1 text-center text-xs text-warning">
+        <p className="relative flex items-center justify-center gap-1.5 bg-warning-soft px-3 py-1 text-center text-xs text-warning">
           <FlaskConical className="size-3.5" aria-hidden />
           デモ通話：音声は相手に送信されません（料金・時間計測は本番と同じ仕組みで動作します）
         </p>
       )}
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pt-8 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-5 pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between text-xs text-white/70">
           <span className="inline-flex items-center gap-1">
             {voice.media === "connected" ? <Wifi className="size-3.5" aria-hidden /> : <WifiOff className="size-3.5" aria-hidden />}

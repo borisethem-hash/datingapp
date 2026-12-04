@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SakuraIcon } from "./sakura";
 
 export function PageContainer({ children, className, narrow = false }: { children: React.ReactNode; className?: string; narrow?: boolean }) {
   return <div className={cn("mx-auto w-full px-4 py-6", narrow ? "max-w-2xl" : "max-w-6xl", className)}>{children}</div>;
@@ -32,7 +33,8 @@ export function SectionTitle({ children, action, id, en }: { children: React.Rea
     <div className="mb-4 flex items-end justify-between gap-3">
       <div className="min-w-0">
         {en && (
-          <p className="font-heading text-[11px] leading-none font-bold tracking-[0.28em] text-primary" aria-hidden>
+          <p className="flex items-center gap-1.5 font-heading text-[11px] leading-none font-bold tracking-[0.28em] text-primary" aria-hidden>
+            <SakuraIcon className="size-3 text-brand" />
             {en}
           </p>
         )}

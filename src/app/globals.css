@@ -66,6 +66,8 @@
  * --brand / --highlight can be overridden from admin settings (inline style on <html>).
  */
 :root {
+  --seigaiha-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'%3E%3Cpath d='M2.58 10.17A20 20 0 0 1 37.42 10.17M7.63 11.51A15 15 0 0 1 32.37 11.51M12 14A10 10 0 0 1 28 14M15.65 17.54A5 5 0 0 1 24.35 17.54M-17.42 0.17A20 20 0 0 1 17.42 0.17M-12.37 1.51A15 15 0 0 1 12.37 1.51M-8 4A10 10 0 0 1 8 4M-4.35 7.54A5 5 0 0 1 4.35 7.54M22.58 0.17A20 20 0 0 1 57.42 0.17M27.63 1.51A15 15 0 0 1 52.37 1.51M32 4A10 10 0 0 1 48 4M35.65 7.54A5 5 0 0 1 44.35 7.54M-17.42 20.17A20 20 0 0 1 17.42 20.17M-12.37 21.51A15 15 0 0 1 12.37 21.51M-8 24A10 10 0 0 1 8 24M-4.35 27.54A5 5 0 0 1 4.35 27.54M22.58 20.17A20 20 0 0 1 57.42 20.17M27.63 21.51A15 15 0 0 1 52.37 21.51M32 24A10 10 0 0 1 48 24M35.65 27.54A5 5 0 0 1 44.35 27.54' fill='none' stroke='%23000' stroke-width='1.3'/%3E%3C/svg%3E");
+  --petal-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 24'%3E%3Cpath d='M10 24C2.4 18.6.2 9.4 4.4 1.6L10 5.2 15.6 1.6C19.8 9.4 17.6 18.6 10 24Z'/%3E%3C/svg%3E");
   --hearts-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cg fill='%23000'%3E%3Cpath d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(118 22) scale(.6)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(86 104) scale(.85)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3Cpath transform='translate(6 120) scale(.45)' d='M30 44c-6-5-14-11-14-18a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 7-8 13-14 18z'/%3E%3C/g%3E%3C/svg%3E");
   --brand: #ee5a82;
   --brand-soft: color-mix(in oklab, var(--brand) 9%, white);
@@ -242,6 +244,85 @@
       linear-gradient(var(--surface), var(--surface)) padding-box,
       linear-gradient(135deg, var(--brand), var(--highlight)) border-box;
     border: 2px solid transparent;
+  }
+  /*
+   * 青海波 (seigaiha) wave pattern, the traditional Japanese motif, tinted with the brand colour.
+   * Drawn on ::after so it combines with .bg-hearts (::before). Tune per element with
+   * --seigaiha-color / --seigaiha-opacity / --seigaiha-size.
+   */
+  .bg-seigaiha {
+    position: relative;
+    isolation: isolate;
+  }
+  .bg-seigaiha::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--seigaiha-color, var(--brand));
+    opacity: var(--seigaiha-opacity, 0.09);
+    -webkit-mask: var(--seigaiha-mask) 0 0 / var(--seigaiha-size, 48px) auto repeat;
+    mask: var(--seigaiha-mask) 0 0 / var(--seigaiha-size, 48px) auto repeat;
+  }
+  /* Fades the pattern out towards the top, for bands that start right under content. */
+  .bg-seigaiha-fade::after {
+    -webkit-mask-image: var(--seigaiha-mask), linear-gradient(transparent, #000 70%);
+    -webkit-mask-composite: source-in;
+    mask:
+      var(--seigaiha-mask) 0 0 / var(--seigaiha-size, 48px) auto repeat,
+      linear-gradient(transparent, #000 70%);
+    mask-composite: intersect;
+  }
+}
+
+/* Falling sakura petals (decorative, aria-hidden). Off when the visitor prefers reduced motion. */
+@keyframes petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  8% {
+    opacity: 0.9;
+  }
+  25% {
+    transform: translate3d(calc(var(--drift) * 0.6), calc(var(--fall) * 0.25), 0) rotate(120deg);
+  }
+  50% {
+    transform: translate3d(calc(var(--drift) * -0.2), calc(var(--fall) * 0.5), 0) rotate(240deg);
+  }
+  75% {
+    transform: translate3d(calc(var(--drift) * 0.8), calc(var(--fall) * 0.75), 0) rotate(360deg);
+  }
+  88% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), var(--fall), 0) rotate(480deg);
+  }
+}
+.sakura-fall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sakura-fall > i {
+  position: absolute;
+  top: -28px;
+  width: var(--size);
+  height: calc(var(--size) * 1.2);
+  background-image: linear-gradient(160deg, #ffeef2, #f6a2ba);
+  -webkit-mask: var(--petal-mask) center / contain no-repeat;
+  mask: var(--petal-mask) center / contain no-repeat;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: petal-fall var(--duration) linear var(--delay) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sakura-fall {
+    display: none;
   }
 }
 

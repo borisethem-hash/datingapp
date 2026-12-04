@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/common/user-avatar";
 import { api, errorMessage } from "@/lib/api-client";
 import { perMinute } from "@/lib/format";
-import { startRinging, stopRinging } from "@/lib/ringtone";
+import { startRinging, stopRinging, unlockAudio } from "@/lib/ringtone";
 import { setPresenceValue, usePresenceValue, type PresenceValue } from "@/lib/presence-store";
 import { useRealtime } from "@/lib/supabase-browser";
 
@@ -84,6 +84,19 @@ export function CreatorCallListener() {
 
   useRealtime("call_sessions", userId ? `creator_user_id=eq.${userId}` : null, () => void poll(), presence !== "offline" && userId !== null);
 
+  // Phones only allow sound after a tap. Unlock the ringtone on any tap, not just "受付開始", so it still
+  // rings after a reload or when the creator went online from another page.
+  useEffect(() => {
+    if (presence === "offline") return;
+    const unlock = () => unlockAudio();
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [presence]);
+
   useEffect(() => {
     if (!incoming) {
       stopRinging();
@@ -123,9 +136,9 @@ export function CreatorCallListener() {
 
   return (
     <div role="alertdialog" aria-modal="true" aria-labelledby="incoming-title" className="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4">
-      <div className="w-full max-w-sm rounded-xl bg-white p-6 text-center shadow-xl">
+      <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl">
         <p className="text-sm font-bold text-primary">{incoming.isReservation ? "予約の通話" : "着信"}</p>
-        <UserAvatar name={incoming.nickname} src={incoming.avatarUrl} className="mx-auto mt-4 size-20 text-2xl" />
+        <UserAvatar name={incoming.nickname} src={incoming.avatarUrl} className="mx-auto mt-4 size-20 text-2xl ring-4 ring-brand/30 motion-safe:animate-pulse" />
         <h2 id="incoming-title" className="mt-3 text-xl font-bold">
           {incoming.nickname} さん
         </h2>

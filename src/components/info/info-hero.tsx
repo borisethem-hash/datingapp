@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight } from "lucide-react";
+import { SakuraBranch } from "@/components/common/sakura";
 
 /** Hero band for visual info pages (safety, how-it-works, contact, demo). */
 export function InfoHero({
@@ -17,8 +18,9 @@ export function InfoHero({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="bg-blush bg-hearts overflow-hidden border-b border-border/60">
-      <div className="mx-auto max-w-5xl px-4 py-8 md:py-12">
+    <div className="bg-blush bg-seigaiha bg-seigaiha-fade relative overflow-hidden border-b border-border/60 [--seigaiha-opacity:0.07]">
+      <SakuraBranch className="absolute -top-3 -right-10 w-44 opacity-80 sm:w-64 md:-top-6 md:right-0 md:w-[22rem] md:opacity-95" />
+      <div className="relative mx-auto max-w-5xl px-4 py-8 md:py-12">
         <nav aria-label="パンくずリスト" className="text-xs text-muted-foreground">
           <ol className="flex flex-wrap items-center gap-1">
             <li>

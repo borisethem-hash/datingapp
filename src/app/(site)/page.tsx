@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CreatorGrid } from "@/components/creators/creator-card";
 import { OnlineRail } from "@/components/creators/online-rail";
 import { SectionTitle } from "@/components/common/page";
+import { SakuraBranch, SakuraFall } from "@/components/common/sakura";
 import { getCurrentUser } from "@/server/auth/session";
 import { listCategories, listNewCreators, listOnlineCreators, listPopularCreators, type CreatorCard } from "@/server/services/creators";
 import { getSettings } from "@/server/services/settings";
@@ -91,8 +92,11 @@ export default async function HomePage() {
   return (
     <>
       {/* Hero */}
-      <section className="bg-blush bg-hearts overflow-hidden border-b border-border/60">
-        <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-8 pb-10 md:grid-cols-[1.1fr_1fr] md:items-center md:py-16">
+      <section className="bg-blush bg-hearts relative overflow-hidden border-b border-border/60">
+        <SakuraBranch className="absolute -top-2 -right-14 w-48 opacity-85 sm:w-64 md:-top-8 md:-right-10 md:w-[34rem] md:opacity-100" />
+        <SakuraBranch flip className="absolute -bottom-16 -left-20 hidden w-[26rem] rotate-180 opacity-60 lg:block" />
+        <SakuraFall />
+        <div className="relative mx-auto grid max-w-6xl gap-10 px-4 pt-8 pb-10 md:grid-cols-[1.1fr_1fr] md:items-center md:py-16">
           <div>
             <ul className="flex flex-wrap gap-2 text-xs font-bold">
               <li className="rounded-full bg-cta px-3 py-1 text-white shadow-sm">登録無料</li>
@@ -230,7 +234,7 @@ export default async function HomePage() {
           </ul>
         </section>
 
-        <section aria-labelledby="how-title" className="bg-hearts overflow-hidden rounded-3xl bg-secondary p-5 md:p-8">
+        <section aria-labelledby="how-title" className="bg-seigaiha overflow-hidden rounded-3xl bg-secondary p-5 md:p-8 [--seigaiha-opacity:0.08]">
           <SectionTitle id="how-title" en="HOW TO USE" action={<MoreLink href="/how-it-works">詳しく見る</MoreLink>}>
             ご利用の流れ
           </SectionTitle>
@@ -271,7 +275,7 @@ export default async function HomePage() {
           </Button>
         </section>
 
-        <section className="bg-cta relative flex flex-col items-start gap-4 overflow-hidden rounded-3xl p-6 text-white md:flex-row md:items-center md:p-8">
+        <section className="bg-cta bg-seigaiha relative flex flex-col items-start gap-4 overflow-hidden rounded-3xl p-6 text-white md:flex-row md:items-center md:p-8 [--seigaiha-color:white] [--seigaiha-opacity:0.16] [--seigaiha-size:56px]">
           <Heart className="pointer-events-none absolute -right-6 -bottom-8 size-44 fill-white/10 text-white/0" aria-hidden />
           <div className="relative flex-1">
             <p className="font-heading text-[11px] font-bold tracking-[0.28em]" aria-hidden>

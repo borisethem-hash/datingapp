@@ -10,12 +10,21 @@ vi.mock("@/server/providers/payments", async (original) => {
 });
 
 import { getDb, one } from "@/server/db";
-import { cancelCall, requestCall } from "@/server/services/calls";
+import { acceptCall, cancelCall, cancelIntentQuietly, demoAuthorize, endCall, recordVoiceEvent, requestCall } from "@/server/services/calls";
 import { getEnv, getServiceStatus, paymentsSimulated, resetEnvCache } from "@/server/env";
 import { mockPaymentProvider } from "@/server/providers/payments/demo";
-import { demoCreator, otherCustomer, setHumanOnline } from "./helpers";
+import { demoCreator, otherCustomer, sessionRow, setHumanOnline } from "./helpers";
 
 let creator: Awaited<ReturnType<typeof demoCreator>>;
+const ago = (s: number) => new Date(Date.now() - s * 1000);
+
+async function payment(sessionId: string) {
+  return one<{ status: string; provider: string; mode: string; authorized_amount: number; captured_amount: number; provider_intent_id: string }>(
+    await getDb(),
+    "select status, provider, mode, authorized_amount, captured_amount, provider_intent_id from public.payments where call_session_id = $1",
+    [sessionId],
+  );
+}
 
 beforeAll(async () => {
   await getDb();
@@ -29,13 +38,39 @@ describe("PAYMENTS_MODE=mock", () => {
     const r = await requestCall(customer, { creatorId: creator.creatorId, maxMinutes: 10 });
     expect(r.status).toBe("ringing");
     expect(r.provider).toBe("demo");
-    const p = await one<{ status: string; provider: string; mode: string; authorized_amount: number }>(
-      await getDb(),
-      "select status, provider, mode, authorized_amount from public.payments where call_session_id = $1",
-      [r.sessionId],
-    );
+    const p = await payment(r.sessionId);
     expect(p).toMatchObject({ status: "authorized", provider: "demo", mode: "demo", authorized_amount: r.amount });
+    expect(p.provider_intent_id).toMatch(/^mock_pi_/);
+    // A repeated confirmation (3-D Secure return URL, double click) changes nothing.
+    expect((await demoAuthorize(customer, r.sessionId, "approve")).status).toBe("ringing");
     await cancelCall(customer, r.sessionId);
+    await cancelIntentQuietly(r.sessionId);
+    expect((await mockPaymentProvider.retrieveIntent(p.provider_intent_id)).status).toBe("canceled");
+  });
+
+  it("settles a finished call for exactly the talked minutes, with no intent table", async () => {
+    await (await getDb()).query("delete from public.demo_intents");
+    const customer = await otherCustomer(4);
+    await setHumanOnline(creator.creatorId);
+    const r = await requestCall(customer, { creatorId: creator.creatorId, maxMinutes: 10 });
+    expect(r.status).toBe("ringing");
+    await acceptCall(creator, r.sessionId);
+    const start = ago(3 * 60);
+    for (const [role, id, conn] of [["customer", customer.id, "c"], ["creator", creator.id, "k"]] as const) {
+      await recordVoiceEvent({ sessionId: r.sessionId, type: "audio_on", identity: `${role}:${id}`, connectionId: conn, occurredAt: start, source: "demo", externalId: `mock-on:${conn}` });
+    }
+    for (const [role, id, conn] of [["customer", customer.id, "c"], ["creator", creator.id, "k"]] as const) {
+      await recordVoiceEvent({ sessionId: r.sessionId, type: "left", identity: `${role}:${id}`, connectionId: conn, occurredAt: new Date(start.getTime() + 150_000), source: "demo", externalId: `mock-off:${conn}` });
+    }
+    await endCall(customer, r.sessionId);
+    const s = await sessionRow(r.sessionId);
+    expect(s.status).toBe("completed");
+    expect(s.billed_minutes).toBe(3);
+    const p = await payment(r.sessionId);
+    expect(p).toMatchObject({ status: "captured", mode: "demo", captured_amount: s.final_amount });
+    expect((await mockPaymentProvider.retrieveIntent(p.provider_intent_id)).status).toBe("succeeded");
+    const stored = await one<{ n: number }>(await getDb(), "select count(*)::int as n from public.demo_intents");
+    expect(stored.n).toBe(0);
   });
 
   it("offers no pretend saved card", async () => {

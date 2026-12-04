@@ -145,14 +145,66 @@ export const demoPaymentProvider: PaymentProvider = {
 };
 
 /**
- * PAYMENTS_MODE=mock: the same simulated provider on a real deployment (development before Stripe is
- * connected). Every authorisation is approved as soon as it is created, so pressing the pay button
- * starts the call at once. Rows are recorded with mode 'demo' and never reach payouts or accounting.
+ * PAYMENTS_MODE=mock: simulated payments on a real deployment (development before Stripe is connected).
+ * Every authorisation is approved as soon as it is created, so pressing the pay button starts the call
+ * at once. Rows are recorded with mode 'demo' and never reach payouts or accounting.
+ *
+ * Stateless: an intent has no storage of its own; its state is read back from the payments row that
+ * carries its id. So no extra table (and no database migration) is needed on the real database.
  */
+const MOCK_PREFIX = "mock_pi_";
+const CAPTURED = new Set(["captured", "partially_refunded", "refunded", "disputed"]);
+const RELEASED = new Set(["canceled", "failed"]);
+
+function mockSnapshot(intentId: string, sessionId: string, amount: number, state: "authorized" | "captured" | "released", received = 0): IntentSnapshot {
+  const suffix = intentId.slice(MOCK_PREFIX.length, MOCK_PREFIX.length + 20);
+  return {
+    intentId,
+    status: state === "captured" ? "succeeded" : state === "released" ? "canceled" : "requires_capture",
+    amount,
+    amountCapturable: state === "authorized" ? amount : 0,
+    amountReceived: state === "captured" ? received : 0,
+    chargeId: state === "captured" ? `mock_ch_${suffix}` : null,
+    transferId: state === "captured" ? `mock_tr_${suffix}` : null,
+    clientSecret: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    metadata: { sessionId },
+  };
+}
+
+async function loadMock(intentId: string): Promise<IntentSnapshot> {
+  const db = await getDb();
+  const p = await maybeOne<{ call_session_id: string; status: string; authorized_amount: number; captured_amount: number }>(
+    db,
+    "select call_session_id, status, authorized_amount, captured_amount from public.payments where provider_intent_id = $1",
+    [intentId],
+  );
+  if (!p) throw new Error("mock intent not found");
+  const state = CAPTURED.has(p.status) ? "captured" : RELEASED.has(p.status) ? "released" : "authorized";
+  return mockSnapshot(intentId, p.call_session_id, p.authorized_amount, state, p.captured_amount);
+}
+
 export const mockPaymentProvider: PaymentProvider = {
   ...demoPaymentProvider,
-  createAuthorization(input) {
-    return demoPaymentProvider.createAuthorization({ ...input, paymentMethodId: input.paymentMethodId ?? "mock_pm_card" });
+  async createAuthorization(input) {
+    // Same session -> same id, so a retried request is idempotent without any stored state.
+    return mockSnapshot(`${MOCK_PREFIX}${input.sessionId.replace(/-/g, "")}`, input.sessionId, input.amount, "authorized");
+  },
+  async retrieveIntent(intentId) {
+    return loadMock(intentId);
+  },
+  async capture(intentId, { amount }) {
+    const i = await loadMock(intentId);
+    if (i.status === "succeeded") return i; // idempotent
+    if (i.status !== "requires_capture") throw new Error(`mock intent not capturable (${i.status})`);
+    if (amount > i.amountCapturable) throw new Error("amount exceeds authorisation");
+    return mockSnapshot(intentId, i.metadata.sessionId!, i.amount, "captured", amount);
+  },
+  async cancel(intentId) {
+    const i = await loadMock(intentId);
+    if (i.status === "succeeded" || i.status === "canceled") return i;
+    return mockSnapshot(intentId, i.metadata.sessionId!, i.amount, "released");
   },
   // No pretend saved card on a real site: there is nothing to choose, the pay button settles directly.
   async listCards() {
