@@ -34,6 +34,11 @@ export interface AppEnv {
   stripeWebhookSecret?: string;
   stripeConnectWebhookSecret?: string;
   paymentsLiveEnabled: boolean;
+  /**
+   * PAYMENTS_MODE=mock (development without Stripe): payments are simulated on the real database. The pay
+   * button settles at once, no card is entered and no money moves; rows are recorded with mode 'demo'.
+   */
+  paymentsMock: boolean;
   livekitUrl?: string;
   livekitApiKey?: string;
   livekitApiSecret?: string;
@@ -73,7 +78,10 @@ export function getEnv(): AppEnv {
     stripeWebhookSecret: read("STRIPE_WEBHOOK_SECRET"),
     stripeConnectWebhookSecret: read("STRIPE_CONNECT_WEBHOOK_SECRET"),
     paymentsLiveEnabled: read("PAYMENTS_LIVE_ENABLED") === "true",
-    livekitUrl: read("NEXT_PUBLIC_LIVEKIT_URL"),
+    paymentsMock: read("PAYMENTS_MODE") === "mock",
+    // LIVEKIT_URL is the name LiveKit Cloud's dashboard uses. The URL reaches browsers through the
+    // server-rendered client config, so no NEXT_PUBLIC_ prefix (and no rebuild) is needed.
+    livekitUrl: read("NEXT_PUBLIC_LIVEKIT_URL") ?? read("LIVEKIT_URL"),
     livekitApiKey: read("LIVEKIT_API_KEY"),
     livekitApiSecret: read("LIVEKIT_API_SECRET"),
     resendApiKey: read("RESEND_API_KEY"),
@@ -95,6 +103,12 @@ export function resetEnvCache(): void {
 
 export function isDemoMode(): boolean {
   return getEnv().demoMode;
+}
+
+/** No real payment processor: demo mode, or PAYMENTS_MODE=mock on a real deployment. */
+export function paymentsSimulated(): boolean {
+  const e = getEnv();
+  return e.demoMode || e.paymentsMock;
 }
 
 export interface ServiceStatus {
@@ -135,6 +149,7 @@ export function getServiceStatus(): ServiceStatus {
 }
 
 function paymentState(e: AppEnv): ServiceState {
+  if (e.paymentsMock) return "demo";
   // The Connect secret is required too: payout.paid / payout.failed arrive only on the connected-account
   // endpoint, so without it payouts would stay "processing" forever. (`stripe listen` uses one secret
   // for both; set the same value twice.)

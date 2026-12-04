@@ -1,6 +1,6 @@
 import "server-only";
 import { maybeOne, type Queryable } from "@/server/db";
-import { getEnv, getServiceStatus, stripeMode } from "@/server/env";
+import { getServiceStatus, paymentsSimulated, stripeMode } from "@/server/env";
 
 /**
  * Can calls actually be sold right now? A creator must never appear as "online" while every call
@@ -15,7 +15,8 @@ export function missingCallService(): string | null {
 
 /** The creator's payout account can receive money in the current payment mode (test / live). */
 export async function payoutAccountReady(q: Queryable, creatorId: string): Promise<boolean> {
-  if (getEnv().demoMode) return true;
+  // Simulated payments pay nobody out, so no bank account is needed to sell calls.
+  if (paymentsSimulated()) return true;
   const row = await maybeOne(
     q,
     "select 1 from public.connected_accounts where creator_id = $1 and charges_enabled and mode = $2",

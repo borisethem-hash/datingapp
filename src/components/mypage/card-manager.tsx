@@ -105,7 +105,7 @@ export function CardManager() {
                   有効期限 {String(c.expMonth).padStart(2, "0")}/{String(c.expYear).slice(-2)}
                 </span>
               </span>
-              {!config.demo && (
+              {!config.paymentsSimulated && (
                 <Button type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={() => void remove(c)} aria-label={`末尾${c.last4}のカードを削除`}>
                   {busy === c.id ? <Loader2 className="animate-spin" aria-hidden /> : <Trash2 aria-hidden />}
                   削除
@@ -120,8 +120,10 @@ export function CardManager() {
           {error}
         </p>
       )}
-      {config.demo ? (
-        <p className="text-xs text-muted-foreground">デモモードではカードの登録・削除はできません。</p>
+      {config.paymentsSimulated ? (
+        <p className="text-xs text-muted-foreground">
+          {config.demo ? "デモモード" : "テスト決済（開発中）"}ではカードの登録・削除はできません。カード情報の入力なしで通話を申し込めます。
+        </p>
       ) : setup && config.stripePublishableKey ? (
         <div className="rounded-xl border p-4">
           <StripeCardSetup

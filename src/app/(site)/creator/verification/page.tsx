@@ -43,6 +43,8 @@ export default async function CreatorVerificationPage({ searchParams }: Props) {
   const [user, sp, settings] = await Promise.all([requirePageCreator("/creator/verification"), searchParams, getSettings()]);
   const env = getEnv();
   const payments = getServiceStatus().payments;
+  // PAYMENTS_MODE=mock: nothing is paid out, so there is no bank account to register yet.
+  const mockPayments = !env.demoMode && env.paymentsMock;
   const paymentsReady = env.demoMode || payments === "ok";
 
   let v = await getVerificationState(user.creatorId);
@@ -63,7 +65,7 @@ export default async function CreatorVerificationPage({ searchParams }: Props) {
   const usesStripeIdentity = settings.identityMethod !== "document";
   const account = v?.account_id ? stripeIdentity(v) : "unverified";
   const accountModeOk = env.demoMode || !v?.account_id || v.account_mode === stripeMode();
-  const accountReady = Boolean(v?.charges_enabled && v?.payouts_enabled) && accountModeOk;
+  const accountReady = mockPayments || (Boolean(v?.charges_enabled && v?.payouts_enabled) && accountModeOk);
   const due = Array.isArray(v?.requirements_due) ? v.requirements_due.length : 0;
 
   const docState: StepState = doc.state === "approved" ? "done" : doc.state === "submitted" ? "progress" : doc.state === "rejected" ? "action" : "todo";
@@ -72,7 +74,9 @@ export default async function CreatorVerificationPage({ searchParams }: Props) {
   const reviewState: StepState =
     v?.creator_status === "approved" ? "done" : v?.creator_status === "pending_review" ? "progress" : v?.creator_status === "rejected" ? "action" : "todo";
 
-  const accountDetail = accountReady
+  const accountDetail = mockPayments
+    ? "テスト決済（開発中）のため、現在は登録不要です"
+    : accountReady
     ? "登録が完了しています"
     : !accountModeOk
       ? "決済モードが切り替わったため、運営者による再設定が必要です"
@@ -177,7 +181,17 @@ export default async function CreatorVerificationPage({ searchParams }: Props) {
             </h2>
             {paymentsReady && v?.account_id && <RefreshStatusButton />}
           </div>
-          {!paymentsReady ? (
+          {mockPayments ? (
+            <div className="mt-4 flex items-start gap-3 rounded-xl border border-highlight/50 bg-highlight-soft p-4 text-sm">
+              <FlaskConical className="mt-0.5 size-5 shrink-0" aria-hidden />
+              <p>
+                <span className="block font-bold">現在は登録不要です（テスト決済）</span>
+                <span className="text-muted-foreground">
+                  開発中のため、通話の支払いは疑似決済で処理され、報酬の振込も行われません。本番の決済を開始する前に、ここから受取口座を登録していただきます。
+                </span>
+              </p>
+            </div>
+          ) : !paymentsReady ? (
             <div className="mt-4 flex items-start gap-3 rounded-xl bg-secondary p-4 text-sm">
               <Wrench className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
               <p>

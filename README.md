@@ -67,9 +67,15 @@ npm run user:role -- you@example.com admin
   - 「連結アカウント」：`account.updated` / `payout.paid` / `payout.failed` / `payout.canceled` → 署名シークレットを `STRIPE_CONNECT_WEBHOOK_SECRET`
 - ローカル確認：`stripe listen --forward-to localhost:3000/api/webhooks/stripe --forward-connect-to localhost:3000/api/webhooks/stripe`（表示されるシークレットを両方の変数に設定）
 
+**開発中（Stripe 連携前）のテスト決済**
+
+- `PAYMENTS_MODE=mock` を設定すると、本物のデータベースのまま決済だけを疑似処理にします。通話の申し込み画面で「支払いを承認して呼び出す」を押すと支払い済みとして扱われ、すぐに出品者を呼び出します（カード入力なし・実際の請求なし）。出品者の受取口座の登録も不要で、報酬の振込は行われません。
+- 記録はモード `demo` で保存され、Stripe 連携後のテスト・本番の集計や振込には含まれません。管理画面の「サービスの接続状況」には「テスト決済」と表示されます。
+- 本番の決済を始めるときは `PAYMENTS_MODE` を削除し、上の Stripe の4項目を設定してください。
+
 **LiveKit Cloud**
 
-- `.env.local`：`NEXT_PUBLIC_LIVEKIT_URL`（`wss://<project>.livekit.cloud`）/ `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`
+- `.env.local`：`LIVEKIT_URL`（`wss://<project>.livekit.cloud`。`NEXT_PUBLIC_LIVEKIT_URL` でも可）/ `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`
 - Webhook：`<APP_URL>/api/webhooks/livekit`（公開 URL が必要。ローカルはトンネルを使用）
 
 自前のサーバーで動かす場合は、オープンソースの LiveKit サーバーも利用できます（ローカル確認は `livekit-server --dev` を起動し、`NEXT_PUBLIC_LIVEKIT_URL=ws://localhost:7880` / `LIVEKIT_API_KEY=devkey` / `LIVEKIT_API_SECRET=secret`）。

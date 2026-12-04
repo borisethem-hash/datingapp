@@ -143,3 +143,19 @@ export const demoPaymentProvider: PaymentProvider = {
     return { transferId: `demo_tr_${randomUUID().replace(/-/g, "").slice(0, 14)}` };
   },
 };
+
+/**
+ * PAYMENTS_MODE=mock: the same simulated provider on a real deployment (development before Stripe is
+ * connected). Every authorisation is approved as soon as it is created, so pressing the pay button
+ * starts the call at once. Rows are recorded with mode 'demo' and never reach payouts or accounting.
+ */
+export const mockPaymentProvider: PaymentProvider = {
+  ...demoPaymentProvider,
+  createAuthorization(input) {
+    return demoPaymentProvider.createAuthorization({ ...input, paymentMethodId: input.paymentMethodId ?? "mock_pm_card" });
+  },
+  // No pretend saved card on a real site: there is nothing to choose, the pay button settles directly.
+  async listCards() {
+    return [];
+  },
+};

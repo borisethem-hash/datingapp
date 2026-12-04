@@ -59,21 +59,21 @@ export function CheckoutClient(p: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [session, setSession] = useState<{ id: string; clientSecret: string | null; amount: number; provider: "stripe" | "demo" } | null>(
-    p.resumeSessionId ? { id: p.resumeSessionId, clientSecret: null, amount: p.price * minutes, provider: config.demo ? "demo" : "stripe" } : null,
+    p.resumeSessionId ? { id: p.resumeSessionId, clientSecret: null, amount: p.price * minutes, provider: config.paymentsSimulated ? "demo" : "stripe" } : null,
   );
   const [status, setStatus] = useState<StatusView | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const amount = p.price * minutes;
 
   useEffect(() => {
-    if (config.demo || !config.stripePublishableKey) return;
+    if (config.paymentsSimulated || !config.stripePublishableKey) return;
     api<{ cards: SavedCard[] }>("/api/payments/cards")
       .then((r) => {
         setCards(r.cards);
         if (r.cards[0]) setCardChoice(r.cards[0].id);
       })
       .catch(() => undefined);
-  }, [config.demo, config.stripePublishableKey]);
+  }, [config.paymentsSimulated, config.stripePublishableKey]);
 
   // Returning from a 3-D Secure redirect: confirm the authorisation on the server.
   useEffect(() => {
@@ -114,7 +114,7 @@ export function CheckoutClient(p: Props) {
     setBusy(true);
     try {
       const attribution = readAttribution() ?? undefined;
-      const saved = !config.demo && cardChoice !== "new" ? cardChoice : null;
+      const saved = !config.paymentsSimulated && cardChoice !== "new" ? cardChoice : null;
       const res = await api<{ sessionId: string; status: string; amount: number; clientSecret: string | null; provider: "stripe" | "demo"; message?: string }>("/api/calls/request", {
         body: { creatorId: p.creator.id, maxMinutes: minutes, reservationId: p.reservationId, savedCardId: saved, saveCard: !saved && saveCard, attribution },
       });
@@ -242,13 +242,15 @@ export function CheckoutClient(p: Props) {
           <div className="rounded-lg border border-highlight/60 bg-highlight-soft p-4">
             <p className="flex items-center gap-1.5 text-sm font-bold">
               <FlaskConical className="size-4" aria-hidden />
-              デモ決済（疑似処理）
+              {config.demo ? "デモ決済（疑似処理）" : "テスト決済（疑似処理）"}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">デモモードのためカード情報の入力は不要です。実際の請求は発生しません。</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {config.demo ? "デモモード" : "開発中のテスト決済"}のためカード情報の入力は不要です。実際の請求は発生しません。
+            </p>
             <div className="mt-3 grid gap-2">
               <Button size="lg" disabled={busy} onClick={() => run(() => confirmOnServer(session.id, "approve"))}>
                 <CreditCard aria-hidden />
-                {yen(session.amount)}の支払いを承認する（デモ）
+                {yen(session.amount)}の支払いを承認する（{config.demo ? "デモ" : "テスト"}）
               </Button>
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(() => confirmOnServer(session.id, "decline"))}>
                 カード拒否をシミュレートする
@@ -310,7 +312,7 @@ export function CheckoutClient(p: Props) {
 
       <MicCheck state={mic} onChange={setMic} />
 
-      {!config.demo && cards.length > 0 && (
+      {!config.paymentsSimulated && cards.length > 0 && (
         <fieldset className="rounded-lg border bg-white p-4">
           <legend className="px-1 text-sm font-bold">お支払い方法</legend>
           <div className="grid gap-2">
@@ -329,7 +331,7 @@ export function CheckoutClient(p: Props) {
         </fieldset>
       )}
 
-      {!config.demo && cardChoice === "new" && (
+      {!config.paymentsSimulated && cardChoice === "new" && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked={saveCard} onChange={(e) => setSaveCard(e.target.checked)} className="mt-1 size-4 accent-[var(--primary)]" />
           <span>
@@ -337,6 +339,18 @@ export function CheckoutClient(p: Props) {
             <span className="block text-xs text-muted-foreground">カード情報は Stripe に保存されます。「お支払い・領収書」からいつでも削除できます。</span>
           </span>
         </label>
+      )}
+
+      {config.paymentsSimulated && !config.demo && (
+        <div className="rounded-lg border border-highlight/60 bg-highlight-soft p-4">
+          <p className="flex items-center gap-1.5 text-sm font-bold">
+            <FlaskConical className="size-4" aria-hidden />
+            テスト決済（開発中）
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            カード情報の入力は不要です。下のボタンを押すと支払いが完了したものとして、すぐに出品者を呼び出します。実際の請求は発生しません。
+          </p>
+        </div>
       )}
 
       {error && (

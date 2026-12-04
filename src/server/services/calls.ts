@@ -1,6 +1,6 @@
 ﻿import "server-only";
 import { getDb, maybeOne, one, jsonParam, type Queryable } from "@/server/db";
-import { getEnv } from "@/server/env";
+import { getEnv, paymentsSimulated } from "@/server/env";
 import { Errors, PG_UNIQUE_VIOLATION, isAppError, pgErrorCode } from "@/server/errors";
 import { assertTransition, CALL_STATUS_LABELS, MEDIA_STATUSES, type CallStatus } from "@/domain/call-state";
 import { computeCallCharge, authorizationAmount, hardLimitSeconds } from "@/domain/pricing";
@@ -466,9 +466,9 @@ export async function confirmAuthorization(
   return { status: result.status, paymentStatus: "requires_capture" };
 }
 
-/** Demo-only: approve / decline the simulated authorisation from the demo checkout UI. */
+/** Simulated payments only (demo / PAYMENTS_MODE=mock): approve / decline from the checkout UI. */
 export async function demoAuthorize(customer: SessionUser, sessionId: string, outcome: "approve" | "decline") {
-  if (!getEnv().demoMode) throw Errors.forbidden();
+  if (!paymentsSimulated()) throw Errors.forbidden();
   const db = await getDb();
   const p = await maybeOne<{ provider_intent_id: string; customer_id: string }>(
     db,

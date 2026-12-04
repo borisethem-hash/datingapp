@@ -17,11 +17,13 @@ export function isDefinitiveProviderError(e: unknown): boolean {
 
 /**
  * Returns the configured payment provider, or throws a clear configuration error.
- * Never silently falls back to the demo provider outside demo mode.
+ * Never silently falls back to the simulated provider: outside demo mode it is used only when
+ * PAYMENTS_MODE=mock has been set on purpose.
  */
 export async function getPaymentProvider(): Promise<PaymentProvider> {
   const env = getEnv();
   if (env.demoMode) return (await import("./demo")).demoPaymentProvider;
+  if (env.paymentsMock) return (await import("./demo")).mockPaymentProvider;
   const state = getServiceStatus().payments;
   if (state === "missing") throw Errors.notConfigured("決済サービス（Stripe）");
   if (state === "blocked") {

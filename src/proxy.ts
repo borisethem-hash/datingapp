@@ -27,11 +27,12 @@ function buildCsp(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
   const supabase = origin(runtimeEnv("NEXT_PUBLIC_SUPABASE_URL"));
   const supabaseWs = supabase ? supabase.replace(/^https:/, "wss:") : null;
-  const livekit = runtimeEnv("NEXT_PUBLIC_LIVEKIT_URL") ?? null;
+  const livekit = runtimeEnv("NEXT_PUBLIC_LIVEKIT_URL") ?? runtimeEnv("LIVEKIT_URL") ?? null;
   const livekitHttp = livekit ? livekit.replace(/^wss:/, "https:").replace(/^ws:/, "http:") : null;
   const connect = ["'self'", "https://api.stripe.com", "https://*.stripe.com", "https://*.ingest.sentry.io", "https://*.ingest.us.sentry.io"];
   if (supabase) connect.push(supabase, supabaseWs!);
-  if (livekit) connect.push(livekit, livekitHttp!, livekit.replace(/^wss:\/\/[^.]+/, "wss://*"));
+  // LiveKit Cloud moves the connection to a regional host (e.g. <project>.<region>.production.livekit.cloud).
+  if (livekit) connect.push(livekit, livekitHttp!, livekit.replace(/^wss:\/\/[^.]+/, "wss://*"), livekitHttp!.replace(/^https:\/\/[^.]+/, "https://*"));
   const img = ["'self'", "data:", "blob:", "https://*.stripe.com"];
   if (supabase) img.push(supabase);
   return [

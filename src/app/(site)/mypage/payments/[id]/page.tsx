@@ -68,7 +68,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
       <section id="receipt" aria-label="領収書" className="rounded-2xl border border-border/80 bg-white p-6 shadow-card md:p-10">
         {r.mode !== "live" && (
           <p className="mb-6 rounded-lg border border-highlight/50 bg-highlight-soft px-3 py-2 text-center text-xs font-bold">
-            {r.mode === "demo" ? "デモ環境の疑似決済です。実際の請求は発生していません。" : "テスト決済です。実際の請求は発生していません。"}
+            {r.mode === "demo" ? "疑似決済（デモ・開発用）です。実際の請求は発生していません。" : "テスト決済です。実際の請求は発生していません。"}
           </p>
         )}
 

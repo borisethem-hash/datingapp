@@ -28,6 +28,7 @@ import { getVerificationState } from "@/server/services/verification";
 import { getEarningsSummary } from "@/server/services/earnings";
 import { getPresence } from "@/server/services/presence";
 import { missingCallService, payoutAccountReady } from "@/server/services/readiness";
+import { isDemoMode, paymentsSimulated } from "@/server/env";
 import { getDb } from "@/server/db";
 import { listReservations, RESERVATION_STATUS_LABELS } from "@/server/services/reservations";
 import { durationJa, shortDateTimeJa, yen } from "@/lib/format";
@@ -96,7 +97,7 @@ export default async function CreatorDashboardPage({ searchParams }: Props) {
     },
     {
       title: "報酬の受取口座を登録する",
-      detail: accountReady ? "完了" : "Stripe の画面で登録",
+      detail: paymentsSimulated() && !isDemoMode() ? "テスト決済中は不要" : accountReady ? "完了" : "Stripe の画面で登録",
       done: accountReady,
       href: "/creator/verification#account-title",
     },

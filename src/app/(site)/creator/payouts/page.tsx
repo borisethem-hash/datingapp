@@ -32,6 +32,7 @@ export default async function CreatorPayoutsPage({ searchParams }: Props) {
     getSettings(),
   ]);
   const demo = getEnv().demoMode;
+  const mockPayments = !demo && getEnv().paymentsMock;
   const available = summary.ledger.available;
   const waiting = summary.ledger.pending + summary.ledger.held;
   const payoutsEnabled = Boolean(verification?.payouts_enabled);
@@ -46,6 +47,13 @@ export default async function CreatorPayoutsPage({ searchParams }: Props) {
         <p className="mb-4 flex items-start gap-2 rounded-2xl border border-highlight/50 bg-highlight-soft p-3 text-sm">
           <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
           デモモードでは外部の口座管理画面はありません。本番環境では Stripe の管理画面が開き、口座情報や振込履歴を確認できます。
+        </p>
+      )}
+
+      {mockPayments && (
+        <p className="mb-4 flex items-start gap-2 rounded-2xl border border-highlight/50 bg-highlight-soft p-3 text-sm">
+          <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
+          開発中のテスト決済のため、報酬は記録されますが振込は行われません。受取口座の登録も現在は不要です。
         </p>
       )}
 
