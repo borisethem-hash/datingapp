@@ -1,0 +1,19 @@
+HTTP/1.1 200 OK
+Age: 0
+Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate
+Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-OWNiMWNmY2UtYjUzZi00OGQzLTliODUtNzkzZWQyYjZkMTll' 'strict-dynamic' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.stripe.com https://ripebifbgrflhcwtgtin.supabase.co; font-src 'self' data:; connect-src 'self' https://api.stripe.com https://*.stripe.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://ripebifbgrflhcwtgtin.supabase.co wss://ripebifbgrflhcwtgtin.supabase.co; frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+Content-Type: text/html; charset=utf-8
+Date: Fri, 04 Dec 2026 19:48:39 GMT
+Link: </>; rel=preconnect; crossorigin="", </_next/static/immutable/chunks/3lko0i6dxxov_.css>; rel=preload; as="style"; nonce="OWNiMWNmY2UtYjUzZi00OGQzLTliODUtNzkzZWQyYjZkMTll", </_next/static/immutable/chunks/3xmod4t5fh4cv.css>; rel=preload; as="style"; nonce="OWNiMWNmY2UtYjUzZi00OGQzLTliODUtNzkzZWQyYjZkMTll", </_next/static/immutable/chunks/1krtggdbw6ic_.css>; rel=preload; as="style"; nonce="OWNiMWNmY2UtYjUzZi00OGQzLTliODUtNzkzZWQyYjZkMTll"
+Permissions-Policy: camera=(), geolocation=(), microphone=(self), payment=(self "https://js.stripe.com")
+Referrer-Policy: strict-origin-when-cross-origin
+Server: Vercel
+Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+X-Matched-Path: /
+X-Vercel-Cache: MISS
+X-Vercel-Id: kix1::hnd1::rfwm5-1796413719536-d6dd8b9a917f
+Transfer-Encoding: chunked
+
